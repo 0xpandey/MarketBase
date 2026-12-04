@@ -1,6 +1,6 @@
 # MarketPulse — AI-Powered B2B Sales & Marketing Intelligence Platform
 
-> **Project Status**: **Part 07B2 — Refresh Token Security & Rotation Complete** — `apps/api` (Express v5 + Mongoose `rs0` + `/api/v1/health` + Swagger + Part 07A auth data layer + Part 07B1/07B2 `GET /api/v1/auth/csrf-token`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh` with atomic rotation & zero-grace-period reuse detection, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, `HttpOnly` cookies, Signed Double-Submit CSRF, and auth rate limiting), `apps/web` (MarketPulse CRM shell), and `apps/erp-demo` (NexusERP B2B jewellery ERP website) are implemented and tested. RBAC middleware and frontend authentication begin in Part 07C+.
+> **Project Status**: **Part 07C — Backend Authorization & RBAC Complete** — `apps/api` (Express v5 + Mongoose `rs0` + `/api/v1/health` + Swagger + Part 07A auth data layer + Part 07B1/07B2 login, refresh rotation, reuse detection, CSRF + Part 07C RBAC middleware, permission matrix, resource ownership, and server-side query scoping), `apps/web` (MarketPulse CRM shell), and `apps/erp-demo` (NexusERP B2B jewellery ERP website) are implemented and tested. User management endpoints and frontend authentication begin in Part 07D+.
 
 **MarketPulse** is an educational, local-first, full-stack MERN application (`JavaScript`) inspired by B2B Account-Based Marketing (ABM), Go-To-Market (GTM), and sales intelligence workflows. It demonstrates modular-monolith backend architecture, MongoDB data modeling with ACID transactions, cookie-based authentication with rotating refresh tokens and CSRF protection, role-based access control, real-time notifications, and optional provider-independent AI integration.
 
@@ -139,6 +139,10 @@ MarketPulse is designed as a **calm, high-signal, analytical B2B workspace** bui
   - `POST /api/v1/auth/logout`: CSRF-protected endpoint revoking the presented `mp_refresh_token` (if valid/active) and clearing both `mp_access_token` and `mp_refresh_token` cookies (`204 No Content`, works even when tokens are expired or missing).
   - `GET /api/v1/auth/me`: Authenticated endpoint validating `mp_access_token`, active user status, and fail-closed `iat <= passwordChangedAt` rejection.
   - Required env vars in `apps/api/.env` (see [`apps/api/.env.example`](./apps/api/.env.example)): `JWT_ACCESS_SECRET` (`>= 32` chars), `JWT_ACCESS_EXPIRES_IN` (`15m`), `JWT_REFRESH_EXPIRES_IN` (`7d`), `CSRF_SECRET` (`>= 32` chars), and `AUTH_ALLOWED_ORIGINS` (`http://localhost:5173` locally, isolating CRM auth/CSRF endpoints from the ERP demo origin).
+- **Backend Authorization & RBAC (`Part 07C`)**:
+  - Canonical permissions & default-deny role matrix (`apps/api/src/modules/auth/permissions.js`) for the 4 approved roles (`admin`, `sales_manager`, `sales_rep`, `marketing_manager`).
+  - Route-level guards (`apps/api/src/middleware/authorize.js`): `requireRole(...)` and `requirePermission(...)` enforcing `401` (unauthenticated/inactive) and `403` (unauthorized) using DB-backed `req.user`.
+  - Resource ownership, company-boundary IDOR checks & server-side query scoping (`apps/api/src/modules/auth/authorization.policy.js`), plus `ObjectId` validation (`apps/api/src/shared/objectId.js`).
 - **Available Scripts**:
   - `npm run workspaces:config` (`npm pkg get workspaces`) — prints the configured npm workspace pattern (`"apps/*"`).
   - **Backend (`apps/api`)**: `npm run dev --workspace=apps/api` (`node --watch src/server.js`), `npm start --workspace=apps/api`, `npm test --workspace=apps/api`, `npm run test:unit --workspace=apps/api`, `npm run test:integration --workspace=apps/api`.
@@ -202,9 +206,10 @@ D:\MarketBase\
 - [x] **Task 07A (Part 07A)**: Authentication data layer (`User` and `RefreshToken` Mongoose models, `bcrypt` cost-12 password utilities, safe CLI `bootstrapAdmin.js`, and unit/integration tests against `marketpulse_test`).
 - [x] **Task 07B1 (Part 07B1)**: Login, HS256 JWT `HttpOnly` access cookies, Signed Double-Submit CSRF (`mp_csrf` + `X-CSRF-Token`), login rate limiting (`10 req / 15m`), minimal `authenticate` middleware, `GET /api/v1/auth/me`, and `POST /api/v1/auth/logout`.
 - [x] **Task 07B2 (Part 07B2)**: Opaque refresh-token issuance, `POST /api/v1/auth/refresh` transactional atomic rotation, zero-grace-period reuse detection & token-family revocation, and logout refresh-token revocation.
-- [ ] **Part 07C+ *(Not Started)***: RBAC middleware & user management -> Frontend AuthContext & Web Locks -> Companies & Contacts -> Leads -> ERP Demo & Activity Ingestion -> Intent Scoring -> Campaigns -> Analytics -> Tasks & Socket.IO -> Optional AI -> Hardening & Full Test Suite.
+- [x] **Task 07C (Part 07C)**: Backend RBAC (`requireRole`, `requirePermission`), canonical role-permission matrix, server-side query scoping, resource ownership & company-boundary IDOR checks, and `ObjectId` validation.
+- [ ] **Part 07D+ *(Not Started)***: Admin User Management & Password Change -> Frontend AuthContext & Web Locks -> Companies & Contacts -> Leads -> ERP Demo & Activity Ingestion -> Intent Scoring -> Campaigns -> Analytics -> Tasks & Socket.IO -> Optional AI -> Hardening & Full Test Suite.
 
 ## Known Limitations & Future Scope
 
-- **Current State**: Backend (`apps/api` with verified local MongoDB `rs0` connectivity, Part 07A auth data layer, and Part 07B1/07B2 login, access-token, refresh-rotation, and CSRF endpoints), CRM shell (`apps/web`), and NexusERP marketing shell (`apps/erp-demo`) are implemented and tested; password-change endpoint, RBAC middleware, frontend `AuthContext` / Web Locks, Socket.IO, visitor tracking, and CRM domain modules are not implemented yet.
+- **Current State**: Backend (`apps/api` with verified local MongoDB `rs0` connectivity, Part 07A–07C auth & RBAC foundation), CRM shell (`apps/web`), and NexusERP marketing shell (`apps/erp-demo`) are implemented and tested; user management endpoints, password-change endpoint, frontend `AuthContext` / Web Locks, Socket.IO, visitor tracking, and CRM domain modules are not implemented yet.
 - **MVP Scope Boundaries**: In-process task due-soon scheduler assumes a single API process; intent scoring uses all-time accumulation (rolling 30-day decay, multi-instance distributed locking, Playwright E2E, and optional Python ML pipelines are deferred to future phases).

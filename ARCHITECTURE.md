@@ -407,6 +407,12 @@ erDiagram
 | `Notifications`: Read / Mark Read | Own | Own | Own | Own |
 | `AI Assistant`: Query | Full (RBAC-scoped) | Full (RBAC-scoped) | Scoped to own data | Scoped to accounts/campaigns |
 
+- **Backend Enforcement Primitives (`Part 07C`)**:
+  - `src/middleware/authorize.js`: `requireRole(...roles)` and `requirePermission(...permissions)` (default-deny, relying strictly on MongoDB-backed `req.user.role` from `authenticate.js`).
+  - `src/modules/auth/permissions.js`: Canonical `PERMISSIONS` constants and `ROLE_PERMISSION_LISTS` mapping matching the table above.
+  - `src/modules/auth/authorization.policy.js`: Server-side query scoping (`buildCompanyScopeFilter`, `buildLeadScopeFilter`, `buildTaskScopeFilter`, `buildNotificationScopeFilter`) and resource/company-boundary assertions (`assertCompanyAccess`, `assertContactAccess`, `assertLeadAccess`, `assertTaskAccess`, `assertNotificationAccess`, `assertNoOwnershipEscalation`).
+  - `src/shared/objectId.js`: `assertValidObjectId` and `validateObjectIdParam` (`400 INVALID_ID`).
+
 ---
 
 ## 8. API Architecture
