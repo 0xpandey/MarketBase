@@ -1,4 +1,5 @@
 export const ACCESS_TOKEN_COOKIE_NAME = 'mp_access_token';
+export const REFRESH_TOKEN_COOKIE_NAME = 'mp_refresh_token';
 export const CSRF_COOKIE_NAME = 'mp_csrf';
 
 /**
@@ -30,6 +31,38 @@ export function getAccessTokenClearCookieOptions({ isProduction = false } = {}) 
     sameSite: 'lax',
     secure: Boolean(isProduction),
     path: '/api/v1',
+  };
+}
+
+/**
+ * Returns approved HttpOnly cookie options for `mp_refresh_token` scoped to `/api/v1/auth`.
+ *
+ * @param {{ isProduction?: boolean, maxAgeMs?: number }} [options]
+ */
+export function getRefreshTokenCookieOptions({
+  isProduction = false,
+  maxAgeMs = 7 * 24 * 60 * 60 * 1000,
+} = {}) {
+  return {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: Boolean(isProduction),
+    path: '/api/v1/auth',
+    maxAge: maxAgeMs,
+  };
+}
+
+/**
+ * Returns matching cookie options for clearing `mp_refresh_token`.
+ *
+ * @param {{ isProduction?: boolean }} [options]
+ */
+export function getRefreshTokenClearCookieOptions({ isProduction = false } = {}) {
+  return {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: Boolean(isProduction),
+    path: '/api/v1/auth',
   };
 }
 

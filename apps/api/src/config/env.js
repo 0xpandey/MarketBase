@@ -269,6 +269,13 @@ export function loadEnvConfig(rawEnv = process.env) {
     jwtAccessExpiresIn,
     'JWT_ACCESS_EXPIRES_IN'
   );
+  const jwtRefreshExpiresIn = rawEnv.JWT_REFRESH_EXPIRES_IN
+    ? rawEnv.JWT_REFRESH_EXPIRES_IN.trim()
+    : '7d';
+  const jwtRefreshExpiresInSeconds = parseDurationToSeconds(
+    jwtRefreshExpiresIn,
+    'JWT_REFRESH_EXPIRES_IN'
+  );
   const csrfSecret = validateSecret(rawEnv.CSRF_SECRET, 'CSRF_SECRET', {
     required: isProduction,
   });
@@ -286,6 +293,8 @@ export function loadEnvConfig(rawEnv = process.env) {
     jwtAccessSecret,
     jwtAccessExpiresIn,
     jwtAccessExpiresInSeconds,
+    jwtRefreshExpiresIn,
+    jwtRefreshExpiresInSeconds,
     csrfSecret,
   });
 }

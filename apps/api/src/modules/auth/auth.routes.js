@@ -41,14 +41,22 @@ export function createAuthRoutes({ config }) {
   const authenticate = createAuthenticateMiddleware({
     jwtAccessSecret: config.jwtAccessSecret,
   });
-  const loginRateLimiter = createRateLimiter({
+  const authRateLimitConfig = {
     windowMs: LOGIN_RATE_LIMIT_WINDOW_MS,
     max: LOGIN_RATE_LIMIT_MAX,
+  };
+  const loginRateLimiter = createRateLimiter({
+    ...authRateLimitConfig,
     message: 'Too many login attempts. Please try again later.',
+  });
+  const refreshRateLimiter = createRateLimiter({
+    ...authRateLimitConfig,
+    message: 'Too many refresh attempts. Please try again later.',
   });
 
   router.get('/csrf-token', originCheck, controller.getCsrfToken);
   router.post('/login', loginRateLimiter, csrfProtection, validateLoginBody, controller.login);
+  router.post('/refresh', refreshRateLimiter, csrfProtection, controller.refresh);
   router.post('/logout', csrfProtection, controller.logout);
   router.get('/me', authenticate, controller.getMe);
 
