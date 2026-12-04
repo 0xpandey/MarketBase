@@ -246,5 +246,20 @@ activitySchema.pre('validate', function validateActivityMetadata() {
 activitySchema.index({ company: 1, occurredAt: -1 });
 activitySchema.index({ idempotencyKey: 1 }, { unique: true });
 activitySchema.index({ visitorId: 1, company: 1, sessionId: 1 });
+activitySchema.index(
+  { visitorId: 1, company: 1, sessionId: 1, eventType: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      eventType: {
+        $in: [
+          ACTIVITY_EVENT_TYPES.HOMEPAGE_VISIT,
+          ACTIVITY_EVENT_TYPES.PRODUCT_VISIT,
+          ACTIVITY_EVENT_TYPES.PRICING_VISIT,
+        ],
+      },
+    },
+  }
+);
 
 export const Activity = mongoose.models.Activity || mongoose.model('Activity', activitySchema);

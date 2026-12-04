@@ -234,6 +234,9 @@ describe('Activities Ingestion, Idempotency & Intent Scoring (HTTP + MongoDB rs0
         metadata: { pageTitle: 'x'.repeat(20 * 1024) },
       });
     expect(oversized.status).toBe(413);
+    expect(oversized.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(await Activity.countDocuments({ idempotencyKey: 'k-big' })).toBe(0);
+    expect(await Lead.countDocuments({})).toBe(0);
   });
 
   it('accumulates deterministic intent weights, detects repeated_visit in new session, and caps at 100', async () => {
@@ -363,24 +366,77 @@ describe('Activities Ingestion, Idempotency & Intent Scoring (HTTP + MongoDB rs0
 
   it('handles corporate email-domain matching and unverified enquiries safely', async () => {
     // 1. Corporate email matching non-demo company (crestmfg.de)
+    const corpMatchPayload = {
+      visitorId: VISITOR_A,
+      sessionId: SESSION_1,
+      eventType: 'contact_submission',
+      idempotencyKey: 'corp-match-1',
+      metadata: {
+        contactName: 'Hans Weber',
+        contactEmail: 'hans@crestmfg.de',
+        enquirySubject: 'ERP Quote',
+      },
+    };
     const matchedRes = await request(app)
+      .post('/api/v1/activities/ingest')
+      .set('Origin', ERP_ORIGIN)
+      .send(corpMatchPayload);
+    expect(matchedRes.status).toBe(201);
+    expect(matchedRes.body.data.isVerifiedCompany).toBe(false);
+    expect(String(matchedRes.body.data.companyId)).toBe(String(nonDemoCompany._id));
+    expect(String(matchedRes.body.data.lead.company)).toBe(String(nonDemoCompany._id));
+    expect(matchedRes.body.data.lead.isVerifiedCompany).toBe(false);
+    expect(matchedRes.body.data.lead.contact).toBeNull();
+    expect(matchedRes.body.data.lead.campaign).toBeNull();
+    expect(matchedRes.body.data.lead.source).toBe('erp_enquiry');
+    expect(matchedRes.body.data.intentScore).toBe(30);
+    // Option B: Do not create a Contact that appears verified from an unverified submission
+    expect(await Contact.countDocuments({ company: nonDemoCompany._id })).toBe(0);
+
+    // Duplicate corporate-matched submission remains idempotent and preserves isVerifiedCompany: false
+    const matchedRetry = await request(app)
+      .post('/api/v1/activities/ingest')
+      .set('Origin', ERP_ORIGIN)
+      .send(corpMatchPayload);
+    expect(matchedRetry.status).toBe(200);
+    expect(matchedRetry.body.data.deduplicated).toBe(true);
+    expect(matchedRetry.body.data.isVerifiedCompany).toBe(false);
+    expect(await Lead.countDocuments({ enquiryIdempotencyKey: 'corp-match-1' })).toBe(1);
+
+    // Client-supplied verification/campaign override fields must be rejected
+    const overrideAttempt = await request(app)
+      .post('/api/v1/activities/ingest')
+      .set('Origin', ERP_ORIGIN)
+      .send({
+        ...corpMatchPayload,
+        idempotencyKey: 'corp-override-attempt',
+        isVerifiedCompany: true,
+      });
+    expect(overrideAttempt.status).toBe(400);
+
+    // Unmatched corporate domain -> unverified enquiry (company: null)
+    const unmatchedCorpRes = await request(app)
       .post('/api/v1/activities/ingest')
       .set('Origin', ERP_ORIGIN)
       .send({
         visitorId: VISITOR_A,
         sessionId: SESSION_1,
         eventType: 'contact_submission',
-        idempotencyKey: 'corp-match-1',
+        idempotencyKey: 'unmatched-corp-1',
         metadata: {
-          contactName: 'Hans Weber',
-          contactEmail: 'hans@crestmfg.de',
-          enquirySubject: 'ERP Quote',
+          contactName: 'Alice Smith',
+          contactEmail: 'alice@unknowncorp.example',
+          companyName: 'Unknown Corp',
+          enquirySubject: 'ERP Inquiry',
         },
       });
-    expect(matchedRes.status).toBe(201);
-    expect(matchedRes.body.data.isVerifiedCompany).toBe(true);
-    expect(String(matchedRes.body.data.companyId)).toBe(String(nonDemoCompany._id));
-    expect(matchedRes.body.data.intentScore).toBe(30);
+    expect(unmatchedCorpRes.status).toBe(201);
+    expect(unmatchedCorpRes.body.data.isVerifiedCompany).toBe(false);
+    expect(unmatchedCorpRes.body.data.companyId).toBeNull();
+    expect(unmatchedCorpRes.body.data.lead.company).toBeNull();
+    expect(unmatchedCorpRes.body.data.lead.enquiryCompanyName).toBe('Unknown Corp');
+    expect(unmatchedCorpRes.body.data.lead.campaign).toBeNull();
+    expect(unmatchedCorpRes.body.data.lead.source).toBe('erp_enquiry');
 
     // 2. Consumer email (gmail.com) -> unverified enquiry (never auto-creates Company)
     const unverifiedPayload = {
@@ -512,5 +568,145 @@ describe('Activities Ingestion, Idempotency & Intent Scoring (HTTP + MongoDB rs0
       .set('Cookie', adminAuth.cookies)
       .set('X-CSRF-Token', adminAuth.csrfToken);
     expect(adminRecalc.status).toBe(200);
+  });
+
+  it('prevents same-session page-view score inflation with arbitrary idempotencyKeys and rate-limits contact submissions', async () => {
+    // Same (visitorId, company, sessionId, pricing_visit) with different idempotencyKeys only scores once
+    const first = await request(app)
+      .post('/api/v1/activities/ingest')
+      .set('Origin', ERP_ORIGIN)
+      .send({
+        visitorId: VISITOR_A,
+        sessionId: SESSION_1,
+        eventType: 'pricing_visit',
+        idempotencyKey: 'arbitrary-key-1',
+        demoCompanyId: String(demoCompany._id),
+        metadata: { pageTitle: 'Pricing' },
+      });
+    expect(first.status).toBe(201);
+    expect(first.body.data.intentScore).toBe(20);
+
+    const replayDifferentKey = await request(app)
+      .post('/api/v1/activities/ingest')
+      .set('Origin', ERP_ORIGIN)
+      .send({
+        visitorId: VISITOR_A,
+        sessionId: SESSION_1,
+        eventType: 'pricing_visit',
+        idempotencyKey: 'arbitrary-key-2',
+        demoCompanyId: String(demoCompany._id),
+        metadata: { pageTitle: 'Pricing' },
+      });
+    expect(replayDifferentKey.status).toBe(200);
+    expect(replayDifferentKey.body.data.deduplicated).toBe(true);
+    expect(replayDifferentKey.body.data.intentScore).toBe(20);
+    expect(await Activity.countDocuments({ company: demoCompany._id })).toBe(1);
+
+    // Secondary rate limit on contact_submission (10 req / 15m per IP) using a fresh app instance
+    const isolatedApp = createApp({ config: loadEnvConfig(TEST_ENV) });
+    for (let i = 1; i <= 10; i += 1) {
+      const res = await request(isolatedApp)
+        .post('/api/v1/activities/ingest')
+        .set('Origin', ERP_ORIGIN)
+        .send({
+          visitorId: VISITOR_A,
+          sessionId: SESSION_1,
+          eventType: 'contact_submission',
+          idempotencyKey: `rate-limit-contact-${i}`,
+          metadata: {
+            contactName: 'Spam Test',
+            contactEmail: `spam${i}@gmail.com`,
+            companyName: 'Spam Co',
+          },
+        });
+      expect(res.status).toBe(201);
+    }
+
+    const eleventh = await request(isolatedApp)
+      .post('/api/v1/activities/ingest')
+      .set('Origin', ERP_ORIGIN)
+      .send({
+        visitorId: VISITOR_A,
+        sessionId: SESSION_1,
+        eventType: 'contact_submission',
+        idempotencyKey: 'rate-limit-contact-11',
+        metadata: {
+          contactName: 'Spam Test',
+          contactEmail: 'spam11@gmail.com',
+          companyName: 'Spam Co',
+        },
+      });
+    expect(eleventh.status).toBe(429);
+    expect(eleventh.body.error.code).toBe('RATE_LIMITED');
+  });
+
+  it('completes end-to-end ERP demo ingestion to CRM Company Detail and Leads visibility', async () => {
+    // 1. Fetch demo companies
+    const demoList = await request(app)
+      .get('/api/v1/activities/demo-companies')
+      .set('Origin', ERP_ORIGIN);
+    expect(demoList.status).toBe(200);
+    const targetDemoId = demoList.body.data.companies[0].id;
+
+    // 2. Emit homepage (+5), pricing (+20), brochure (+15), contact (+30) => 70 (high)
+    await request(app).post('/api/v1/activities/ingest').set('Origin', ERP_ORIGIN).send({
+      visitorId: VISITOR_A,
+      sessionId: SESSION_1,
+      eventType: 'homepage_visit',
+      idempotencyKey: `${VISITOR_A}:${targetDemoId}:${SESSION_1}:homepage_visit`,
+      demoCompanyId: targetDemoId,
+      metadata: { pageTitle: 'Home' },
+    });
+    await request(app).post('/api/v1/activities/ingest').set('Origin', ERP_ORIGIN).send({
+      visitorId: VISITOR_A,
+      sessionId: SESSION_1,
+      eventType: 'pricing_visit',
+      idempotencyKey: `${VISITOR_A}:${targetDemoId}:${SESSION_1}:pricing_visit`,
+      demoCompanyId: targetDemoId,
+      metadata: { pageTitle: 'Pricing' },
+    });
+    await request(app).post('/api/v1/activities/ingest').set('Origin', ERP_ORIGIN).send({
+      visitorId: VISITOR_A,
+      sessionId: SESSION_1,
+      eventType: 'brochure_download',
+      idempotencyKey: 'e2e-brochure-1',
+      demoCompanyId: targetDemoId,
+      metadata: { brochureName: 'NexusERP_2026_Overview.pdf', brochureVersion: '2026.1' },
+    });
+    await request(app).post('/api/v1/activities/ingest').set('Origin', ERP_ORIGIN).send({
+      visitorId: VISITOR_A,
+      sessionId: SESSION_1,
+      eventType: 'contact_submission',
+      idempotencyKey: 'e2e-contact-1',
+      demoCompanyId: targetDemoId,
+      metadata: {
+        contactName: 'Priya Shah',
+        contactEmail: 'priya@aurajewels.com',
+        enquirySubject: 'Suite Rollout',
+      },
+    });
+
+    // 3. CRM Sales Rep (owner) reads Company Detail, Activity Timeline, and Leads
+    const repAuth = await loginAs(app, 'rep1@mp.local', 'StrongPass!123');
+    const companyRes = await request(app)
+      .get(`/api/v1/companies/${targetDemoId}`)
+      .set('Cookie', repAuth.cookies);
+    expect(companyRes.status).toBe(200);
+    expect(companyRes.body.data.company.intentScore).toBe(70);
+    expect(companyRes.body.data.company.intentLevel).toBe('high');
+
+    const timelineRes = await request(app)
+      .get(`/api/v1/companies/${targetDemoId}/activities`)
+      .set('Cookie', repAuth.cookies);
+    expect(timelineRes.status).toBe(200);
+    expect(timelineRes.body.data.activities).toHaveLength(4);
+
+    const leadsRes = await request(app)
+      .get(`/api/v1/leads?company=${targetDemoId}`)
+      .set('Cookie', repAuth.cookies);
+    expect(leadsRes.status).toBe(200);
+    expect(leadsRes.body.data.leads).toHaveLength(1);
+    expect(leadsRes.body.data.leads[0].source).toBe('erp_enquiry');
+    expect(leadsRes.body.data.leads[0].campaign).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { asyncHandler } from '../../shared/asyncHandler.js';
 import { sendSuccess } from '../../shared/response.js';
 import {
   archiveLead,
+  attributeLeadCampaign,
   createLead,
   getLeadById,
   linkLeadCompany,
@@ -38,6 +39,11 @@ export const leadsController = {
 
   linkCompany: asyncHandler(async (req, res) => {
     const lead = await linkLeadCompany(req.user, req.params.id, req.validatedBody);
+    return sendSuccess(res, 200, { lead });
+  }),
+
+  attributeCampaign: asyncHandler(async (req, res) => {
+    const lead = await attributeLeadCampaign(req.user, req.params.id, req.validatedBody);
     return sendSuccess(res, 200, { lead });
   }),
 

@@ -25,6 +25,19 @@ export function createActivityRoutes({ config }) {
     message: 'Too many activity ingestion requests. Please slow down and try again.',
   });
 
+  const contactSubmissionRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Too many contact enquiry submissions. Please try again later.',
+  });
+
+  const limitContactSubmissions = (req, res, next) => {
+    if (req.validatedBody?.eventType === 'contact_submission') {
+      return contactSubmissionRateLimiter(req, res, next);
+    }
+    return next();
+  };
+
   router.get('/demo-companies', erpOriginCheck, activitiesController.demoCompanies);
 
   router.post(
@@ -32,6 +45,7 @@ export function createActivityRoutes({ config }) {
     erpOriginCheck,
     ingestRateLimiter,
     validateIngestActivityBody,
+    limitContactSubmissions,
     activitiesController.ingest
   );
 

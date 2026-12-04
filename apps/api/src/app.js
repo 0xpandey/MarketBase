@@ -12,6 +12,7 @@ import { createActivityRoutes } from './modules/activities/activities.routes.js'
 import { createCompanyRoutes } from './modules/companies/companies.routes.js';
 import { createContactRoutes } from './modules/contacts/contacts.routes.js';
 import { createLeadRoutes } from './modules/leads/leads.routes.js';
+import { createCampaignRoutes } from './modules/campaigns/campaigns.routes.js';
 import healthRoutes from './modules/health/health.routes.js';
 
 /**
@@ -61,6 +62,7 @@ export function createApp({ config, logger } = {}) {
     app.use('/api/v1/companies', createCompanyRoutes({ config }));
     app.use('/api/v1/contacts', createContactRoutes({ config }));
     app.use('/api/v1/leads', createLeadRoutes({ config }));
+    app.use('/api/v1/campaigns', createCampaignRoutes({ config }));
   }
 
   app.use(notFoundHandler);

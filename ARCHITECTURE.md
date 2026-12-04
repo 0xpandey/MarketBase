@@ -486,7 +486,7 @@ erDiagram
 ### 9.2 Company Identification Security & Lifecycle (P4 — Approved)
 - **Why IP-Based Identification Is Not Used**: IP addresses are shared, dynamic, VPN-masked, or ISP-assigned and **cannot** reliably identify anonymous B2B visitors as specific real-world companies without paid enrichment—and even then remain probabilistic. MarketPulse explicitly separates simulated demo tracking from verified CRM accounts:
   1. **Explicit Demo Company Switcher (`demoCompanyId`)**: The ERP demo fetches eligible demo companies from `GET /api/v1/activities/demo-companies` and sends `demoCompanyId` (`ObjectId`). The backend **independently validates** that `demoCompanyId` exists, has `isDemoAccount: true`, and `isArchived: false`. Browser-submitted `domain` strings are **never** trusted as proof of identity.
-  2. **Contact-Form Email-Domain Matching**: On `contact_submission`, if `demoCompanyId` is not supplied, `metadata.contactEmail` is normalized (lowercase, trimmed) and validated (RFC format). Free/consumer email domains (`gmail.com`, `yahoo.com`, `outlook.com`, etc.) are excluded from domain matching. If the corporate domain exactly matches an existing non-archived `Companies.domain`, the enquiry associates with that company.
+  2. **Contact-Form Email-Domain Matching *(Approved Option B — Association Without Verified Ownership)***: On `contact_submission`, if `demoCompanyId` is not supplied, `metadata.contactEmail` is normalized (lowercase, trimmed) and validated (RFC format). Free/consumer email domains (`gmail.com`, `yahoo.com`, `outlook.com`, etc.) are excluded from domain matching. If the corporate domain exactly matches an existing non-archived `Companies.domain`, the enquiry associates with that company (`Lead.company = matched._id`, `source: 'erp_enquiry'`, `campaign: null`), **but domain matching alone does not prove email ownership or company verification**: `Lead.isVerifiedCompany` remains `false`, `enquiryCompanyName` is preserved, and `Contact` creation is deferred until Sales Manager / owner verification in the CRM (so unverified public submissions never create contacts that appear verified).
   3. **Unverified Enquiries (Never Auto-Create Companies)**: MarketPulse **never** automatically creates a CRM `Company` from an arbitrary public email submission. If neither a valid `demoCompanyId` nor an existing `Companies.domain` matches, the submission is recorded as an **unverified enquiry** (`Lead` with `company: null`, `isVerifiedCompany: false`, `enquiryCompanyName` preserved, `source: 'erp_enquiry'`, no `Activity` or company intent score mutation), and routed to a **triage owner** (the first active `Sales Manager`, falling back to an active `Admin`) so a human reviews and links or creates the company intentionally.
 - **Visitor & Session Lifecycle**: `visitorId` (`crypto.randomUUID()`) is stored in `localStorage` with a `90`-day client-side expiry/reset option; `sessionId` (`crypto.randomUUID()`) is stored in `sessionStorage` per browser tab session. No third-party tracking cookies or invasive fingerprinting are used.
 
@@ -509,7 +509,11 @@ sequenceDiagram
         API->>DB: Check/Insert Activity (unique idempotencyKey) & optional repeated_visit
         API->>DB: Recalculate Company intentScore & intentLevel (0-100)
         opt contact_submission
-            API->>DB: Upsert Contact & Create Verified Lead (assignedTo Company.owner)
+            alt Explicit demoCompanyId
+                API->>DB: Upsert Contact & Create Verified Lead (isVerifiedCompany=true, assignedTo Company.owner)
+            else Corporate Email-Domain Match (No Email Ownership Proof)
+                API->>DB: Create Unverified Associated Lead (company=matched._id, isVerifiedCompany=false, no Contact created)
+            end
         end
     else Unverified Enquiry (contact_submission without matching Company)
         API->>DB: Create Unverified Lead (company=null, isVerifiedCompany=false, assignedTo triage Sales Manager)
@@ -615,7 +619,7 @@ For multi-document operations (e.g., `contact_submission` ingestion, lead `conve
 1. Validate payload, strict schemas, and `demoCompanyId` / email domain.
 2. Start Mongoose `ClientSession` transaction.
 3. Resolve `Company` (validated `demoCompanyId` or exact corporate `Companies.domain` match; **never** auto-create a `Company`).
-4. If `Company` is resolved: insert `Activity` (`idempotencyKey` unique index) and optional `repeated_visit` (`repeat:${visitorId}:${companyId}:${sessionId}`), recalculate `Company.intentScore` & `intentLevel` from `Activities`, and if `contact_submission`, upsert `Contact` and create verified `Lead`.
+4. If `Company` is resolved: insert `Activity` (`idempotencyKey` unique index) and optional `repeated_visit` (`repeat:${visitorId}:${companyId}:${sessionId}`), recalculate `Company.intentScore` & `intentLevel` from `Activities`, and if `contact_submission`: for explicit `demoCompanyId`, upsert `Contact` and create verified `Lead` (`isVerifiedCompany: true`); for corporate email-domain matches, create `Lead` associated with `Company` with `isVerifiedCompany: false` and defer `Contact` creation until CRM verification.
 5. If `contact_submission` has no resolved `Company`: create unverified `Lead` (`company: null`, `isVerifiedCompany: false`) assigned to the triage Sales Manager.
 6. Persist `Notification` per authorized recipient (`lead_assigned`, and `high_intent_company` if crossed `>= 70`).
 7. **Commit transaction**.
@@ -686,7 +690,7 @@ For multi-document operations (e.g., `contact_submission` ingestion, lead `conve
 3. **Cross-Tab Refresh Policy (Approved)**: Browser **Web Locks API** (`navigator.locks`) is mandatory for automatic cross-tab refresh coordination alongside same-tab `refreshPromise` and non-sensitive `BroadcastChannel` timestamps (never credentials). If `navigator.locks` is unavailable, automatic refresh fails safely with an actionable user message rather than silently falling back to an in-tab-only mutex; backend atomic rotation and strict token-family reuse detection remain unchanged.
 4. **P2 — User Registration**: Admin-controlled user creation (`POST /api/v1/users`) + CLI `bootstrapAdmin.js` (no public registration, no hardcoded credentials).
 5. **P3 — Intent Scoring Window**: All-time activity accumulation (`+5/+10/+20/+15/+30/+10`, capped `0–100`, `0–39` Low / `40–69` Medium / `70–100` High); rolling 30-day decay deferred to future enhancement.
-6. **P4 — ERP Demo Identification**: Predefined `demoCompanyId` validated against `isDemoAccount: true` + normalized contact-form email-domain matching; no IP-based company guessing.
+6. **P4 — ERP Demo Identification & Corporate Email Attribution (Approved Option B)**: Predefined `demoCompanyId` validated against `isDemoAccount: true` + normalized contact-form email-domain matching; no IP-based company guessing. Under **Option B**, a corporate email-domain match associates the `Lead` with the matching `Company` (`source: 'erp_enquiry'`, `campaign: null`), but **does not** establish email ownership or company verification (`isVerifiedCompany: false`, `Contact` creation deferred until CRM verification).
 7. **P5 — Testing Stack**: **Vitest** (`apps/api` & `apps/web`) + **Supertest** + **React Testing Library** against isolated `marketpulse_test` DB.
 8. **P6 — ERP Enquiry Campaign Attribution (Approved — Option A: Manual CRM Attribution)**: New ERP enquiries default to `campaign: null` (`source: 'erp_enquiry'`); the ERP browser never supplies a trusted `campaignId`. Marketing Managers and Sales Managers manually associate eligible enquiries/leads with campaigns via authorized CRM backend operations, preserving existing campaign metrics and historical attribution. *(Options B and C are rejected/not implemented.)*
 9. **Canonical Lead Statuses**: `new`, `contacted`, `qualified`, `proposal`, `negotiation`, `converted`, `lost`.

@@ -112,6 +112,15 @@ const leadSchema = new mongoose.Schema(
       ref: 'Campaign',
       default: null,
     },
+    campaignAttributedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    campaignAttributedAt: {
+      type: Date,
+      default: null,
+    },
     status: {
       type: String,
       enum: {

@@ -393,9 +393,13 @@ export async function updateLead(actor, leadId, payload) {
   if (payload.campaign !== undefined) {
     if (payload.campaign === null) {
       lead.campaign = null;
+      lead.campaignAttributedBy = null;
+      lead.campaignAttributedAt = null;
     } else {
       await findValidCampaign(payload.campaign);
       lead.campaign = payload.campaign;
+      lead.campaignAttributedBy = toObjectId(actor.id);
+      lead.campaignAttributedAt = new Date();
     }
   }
 
@@ -557,6 +561,77 @@ export async function linkLeadCompany(actor, leadId, { company: companyId, conta
     lead.contact = nextContactId ? toObjectId(nextContactId) : null;
 
     await lead.save({ session });
+    return lead;
+  });
+
+  return enrichSingleLead(updatedLead);
+}
+
+/**
+ * Manually attributes or unattributes an eligible Lead or ERP enquiry to a Campaign
+ * (P6 Option A + Option B: strictly preserves original `source` and `isVerifiedCompany`).
+ */
+export async function attributeLeadCampaign(actor, leadId, { campaign: campaignId }) {
+  const existing = await Lead.findById(leadId);
+  assertLeadAccess(actor, existing, { action: 'attribute', notFoundOnDeny: true });
+
+  if (existing.isArchived) {
+    throw new AppError(422, 'LEAD_ARCHIVED', 'Archived leads cannot be attributed to a campaign.');
+  }
+
+  let targetCampaign = null;
+  if (campaignId !== null) {
+    targetCampaign = await mongoose.connection
+      .collection('campaigns')
+      .findOne({ _id: toObjectId(campaignId) });
+
+    if (!targetCampaign) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Campaign not found.');
+    }
+    if (targetCampaign.status === 'archived') {
+      throw new AppError(
+        422,
+        'CAMPAIGN_ARCHIVED',
+        'Cannot attribute leads to an archived campaign.'
+      );
+    }
+  }
+
+  const updatedLead = await runInTransaction(async (session) => {
+    const lead = await Lead.findById(leadId).session(session);
+    if (!lead) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Lead not found.');
+    }
+
+    if (targetCampaign) {
+      lead.campaign = targetCampaign._id;
+      lead.campaignAttributedBy = toObjectId(actor.id);
+      lead.campaignAttributedAt = new Date();
+    } else {
+      lead.campaign = null;
+      lead.campaignAttributedBy = null;
+      lead.campaignAttributedAt = null;
+    }
+
+    await lead.save({ session });
+
+    if (lead.status === LEAD_STATUSES.CONVERTED && lead.campaign && lead.company) {
+      await mongoose.connection.collection('campaignaccounts').updateOne(
+        {
+          campaign: lead.campaign,
+          company: lead.company,
+          enrollmentStatus: { $ne: 'excluded' },
+        },
+        {
+          $set: {
+            enrollmentStatus: 'converted',
+            updatedAt: new Date(),
+          },
+        },
+        { session }
+      );
+    }
+
     return lead;
   });
 

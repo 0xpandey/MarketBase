@@ -6,6 +6,7 @@ import { validateObjectIdParam } from '../../shared/objectId.js';
 import { PERMISSIONS } from '../auth/permissions.js';
 import { leadsController } from './leads.controller.js';
 import {
+  validateAttributeCampaignBody,
   validateCreateLeadBody,
   validateLeadStatusBody,
   validateLinkCompanyBody,
@@ -86,6 +87,15 @@ export function createLeadRoutes({ config }) {
     validateObjectIdParam('id'),
     validateLinkCompanyBody,
     leadsController.linkCompany
+  );
+
+  router.patch(
+    '/:id/campaign',
+    csrfProtection,
+    requirePermission(PERMISSIONS.LEADS_ATTRIBUTE),
+    validateObjectIdParam('id'),
+    validateAttributeCampaignBody,
+    leadsController.attributeCampaign
   );
 
   router.delete(

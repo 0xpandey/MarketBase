@@ -40,6 +40,10 @@ export const openApiSpec = {
       name: 'Intent',
       description: 'Deterministic buying intent scoring and recalculation endpoints',
     },
+    {
+      name: 'Campaigns',
+      description: 'ABM campaign lifecycle, company targeting, manual attribution, and performance metrics',
+    },
   ],
   paths: {
     '/health': {
@@ -196,6 +200,203 @@ export const openApiSpec = {
           403: { description: 'Forbidden' },
           404: { description: 'Lead, Company, or Contact not found' },
           422: { description: 'Lead is archived' },
+        },
+      },
+    },
+    '/leads/{id}/campaign': {
+      patch: {
+        tags: ['Leads', 'Campaigns'],
+        summary: 'Manually attribute or unattribute a Lead or ERP enquiry to a Campaign (P6 Option A)',
+        operationId: 'attributeLeadCampaign',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['campaign'],
+                properties: {
+                  campaign: {
+                    type: 'string',
+                    nullable: true,
+                    description: '24-char Campaign ObjectId or null to remove attribution',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Campaign attribution updated while preserving source and isVerifiedCompany' },
+          400: { description: 'Validation error' },
+          403: { description: 'Forbidden (Sales Rep cannot attribute)' },
+          404: { description: 'Lead or Campaign not found' },
+          422: { description: 'Lead or Campaign is archived' },
+        },
+      },
+    },
+    '/campaigns': {
+      get: {
+        tags: ['Campaigns'],
+        summary: 'List campaigns with pagination, filtering, search, and summary metrics',
+        operationId: 'listCampaigns',
+        parameters: [
+          { name: 'status', in: 'query', schema: { type: 'string' } },
+          { name: 'channel', in: 'query', schema: { type: 'string' } },
+          { name: 'search', in: 'query', schema: { type: 'string' } },
+          { name: 'sort', in: 'query', schema: { type: 'string' } },
+          { name: 'page', in: 'query', schema: { type: 'integer' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer' } },
+        ],
+        responses: {
+          200: { description: 'Paginated campaigns list' },
+          400: { description: 'Invalid query parameters' },
+          401: { description: 'Authentication required' },
+        },
+      },
+      post: {
+        tags: ['Campaigns'],
+        summary: 'Create a new ABM campaign (Admin and Marketing Manager)',
+        operationId: 'createCampaign',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/CampaignInput' },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Campaign created in draft status' },
+          400: { description: 'Validation error' },
+          403: { description: 'Forbidden' },
+        },
+      },
+    },
+    '/campaigns/{id}': {
+      get: {
+        tags: ['Campaigns'],
+        summary: 'Retrieve campaign details and computed performance metrics',
+        operationId: 'getCampaignById',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Campaign and computed metrics' },
+          400: { description: 'Invalid ObjectId' },
+          404: { description: 'Campaign not found' },
+        },
+      },
+      patch: {
+        tags: ['Campaigns'],
+        summary: 'Update campaign details (non-archived campaigns only)',
+        operationId: 'updateCampaign',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Campaign updated' },
+          400: { description: 'Validation error' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Campaign not found' },
+          422: { description: 'Campaign is archived' },
+        },
+      },
+    },
+    '/campaigns/{id}/status': {
+      patch: {
+        tags: ['Campaigns'],
+        summary: 'Transition campaign lifecycle status (draft, active, paused, completed, archived)',
+        operationId: 'transitionCampaignStatus',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Campaign status updated' },
+          400: { description: 'Validation error' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Campaign not found' },
+          422: { description: 'Invalid lifecycle transition' },
+        },
+      },
+    },
+    '/campaigns/{id}/metrics': {
+      get: {
+        tags: ['Campaigns'],
+        summary: 'Retrieve aggregated campaign performance metrics',
+        operationId: 'getCampaignMetrics',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Campaign performance metrics' },
+          400: { description: 'Invalid ObjectId' },
+          404: { description: 'Campaign not found' },
+        },
+      },
+    },
+    '/campaigns/{id}/accounts': {
+      get: {
+        tags: ['Campaigns'],
+        summary: 'List companies targeted by this campaign (RBAC-scoped for Sales Rep)',
+        operationId: 'listCampaignAccounts',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Paginated target company associations' },
+          400: { description: 'Invalid ObjectId or query' },
+          404: { description: 'Campaign not found' },
+        },
+      },
+      post: {
+        tags: ['Campaigns'],
+        summary: 'Enroll target companies manually or via audienceCriteria',
+        operationId: 'enrollCampaignAccounts',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Enrollment summary (enrolledCount, skippedCount)' },
+          400: { description: 'Validation error' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Campaign or Company not found' },
+          422: { description: 'Campaign is archived' },
+        },
+      },
+    },
+    '/campaigns/{id}/accounts/{companyId}': {
+      patch: {
+        tags: ['Campaigns'],
+        summary: 'Update company enrollmentStatus within a campaign',
+        operationId: 'updateCampaignAccountStatus',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'companyId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: { description: 'Enrollment status updated' },
+          400: { description: 'Validation error' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Association not found' },
+          422: { description: 'Campaign is archived' },
+        },
+      },
+      delete: {
+        tags: ['Campaigns'],
+        summary: 'Remove a company association from a campaign',
+        operationId: 'removeCampaignAccount',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'companyId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: { description: 'Company removed from campaign' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Association not found' },
+          422: { description: 'Campaign is archived' },
+        },
+      },
+    },
+    '/campaigns/{id}/attribution-candidates': {
+      get: {
+        tags: ['Campaigns'],
+        summary: 'List non-archived Leads and ERP enquiries eligible for manual attribution',
+        operationId: 'listCampaignAttributionCandidates',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Paginated attribution candidates' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Campaign not found' },
         },
       },
     },
@@ -486,6 +687,33 @@ export const openApiSpec = {
           demoCompanyId: { type: 'string', nullable: true },
           pageUrl: { type: 'string', maxLength: 500 },
           metadata: { type: 'object' },
+        },
+      },
+      CampaignInput: {
+        type: 'object',
+        required: ['name', 'channel'],
+        properties: {
+          name: { type: 'string', maxLength: 150 },
+          description: { type: 'string', maxLength: 1000 },
+          channel: {
+            type: 'string',
+            enum: ['email', 'linkedin', 'webinar', 'outbound', 'multi_channel'],
+          },
+          audienceCriteria: {
+            type: 'object',
+            properties: {
+              industry: { type: 'string', maxLength: 100 },
+              country: { type: 'string', maxLength: 100 },
+              minIntentScore: { type: 'number', minimum: 0, maximum: 100 },
+              companySizes: {
+                type: 'array',
+                items: { type: 'string', enum: ['small', 'medium', 'large', 'enterprise'] },
+              },
+            },
+          },
+          targetLeadCount: { type: 'integer', minimum: 1, nullable: true },
+          startDate: { type: 'string', format: 'date-time', nullable: true },
+          endDate: { type: 'string', format: 'date-time', nullable: true },
         },
       },
       ErrorResponse: {

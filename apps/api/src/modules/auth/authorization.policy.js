@@ -209,7 +209,7 @@ export function assertContactAccess(
  *
  * @param {{ id: string, role: string, isActive: boolean }} user
  * @param {{ _id?: unknown, assignedTo?: unknown, campaign?: unknown } | null} leadDoc
- * @param {{ action?: 'read' | 'update' | 'update_status' | 'reassign' | 'archive', notFoundOnDeny?: boolean }} [options]
+ * @param {{ action?: 'read' | 'update' | 'update_status' | 'attribute' | 'reassign' | 'archive', notFoundOnDeny?: boolean }} [options]
  */
 export function assertLeadAccess(
   user,
@@ -227,11 +227,11 @@ export function assertLeadAccess(
   }
 
   if (user.role === USER_ROLES.SALES_REP) {
-    if (action === 'reassign' || action === 'archive') {
+    if (action === 'reassign' || action === 'archive' || action === 'attribute') {
       throw new AppError(
         403,
         'FORBIDDEN',
-        'Sales Representatives cannot reassign or archive leads.'
+        'Sales Representatives cannot reassign, attribute, or archive leads.'
       );
     }
 
@@ -242,6 +242,10 @@ export function assertLeadAccess(
   }
 
   if (user.role === USER_ROLES.MARKETING_MANAGER) {
+    if (action === 'attribute') {
+      return;
+    }
+
     if (action !== 'read') {
       throw new AppError(
         403,
@@ -257,6 +261,35 @@ export function assertLeadAccess(
   }
 
   throw new AppError(403, 'FORBIDDEN', 'Access denied.');
+}
+
+/**
+ * Enforces role rules for Campaign access.
+ *
+ * @param {{ id: string, role: string, isActive: boolean }} user
+ * @param {{ _id?: unknown } | null} campaignDoc
+ * @param {{ action?: 'read' | 'manage' }} [options]
+ */
+export function assertCampaignAccess(user, campaignDoc, { action = 'read' } = {}) {
+  assertValidActor(user);
+
+  if (!campaignDoc) {
+    throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Campaign not found.');
+  }
+
+  if (action === 'read') {
+    return;
+  }
+
+  if (user.role === USER_ROLES.ADMIN || user.role === USER_ROLES.MARKETING_MANAGER) {
+    return;
+  }
+
+  throw new AppError(
+    403,
+    'FORBIDDEN',
+    'Only Admins and Marketing Managers can manage campaigns.'
+  );
 }
 
 /**

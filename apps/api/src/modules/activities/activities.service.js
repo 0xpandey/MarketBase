@@ -11,6 +11,12 @@ import { LEAD_SOURCES, LEAD_STATUSES, Lead } from '../leads/lead.model.js';
 import { USER_ROLES, User } from '../users/user.model.js';
 import { Activity } from './activity.model.js';
 
+const PAGE_VIEW_EVENTS = new Set([
+  ACTIVITY_EVENT_TYPES.HOMEPAGE_VISIT,
+  ACTIVITY_EVENT_TYPES.PRODUCT_VISIT,
+  ACTIVITY_EVENT_TYPES.PRICING_VISIT,
+]);
+
 const CONSUMER_EMAIL_DOMAINS = new Set([
   'gmail.com',
   'googlemail.com',
@@ -84,10 +90,11 @@ async function resolveCompanyForIngestion(payload, session) {
       );
     }
 
-    return company;
+    return { company, isVerifiedAssociation: true };
   }
 
-  // Only contact_submission can match via verified corporate email domain.
+  // Corporate email-domain matching associates the enquiry with an existing Company,
+  // but does NOT establish email ownership or company verification (Option B).
   if (payload.eventType === ACTIVITY_EVENT_TYPES.CONTACT_SUBMISSION) {
     const emailDomain = extractEmailDomain(payload.metadata.contactEmail);
     if (emailDomain && !CONSUMER_EMAIL_DOMAINS.has(emailDomain)) {
@@ -97,12 +104,12 @@ async function resolveCompanyForIngestion(payload, session) {
       }).session(session);
 
       if (matched) {
-        return matched;
+        return { company: matched, isVerifiedAssociation: false };
       }
     }
   }
 
-  return null;
+  return { company: null, isVerifiedAssociation: false };
 }
 
 async function resolveTriageOwner(session) {
@@ -185,6 +192,35 @@ async function findExistingIdempotentResult(payload, repeatKey) {
     };
   }
 
+  if (PAGE_VIEW_EVENTS.has(payload.eventType) && payload.demoCompanyId) {
+    const existingSessionVisit = await Activity.findOne({
+      visitorId: payload.visitorId,
+      company: toObjectId(payload.demoCompanyId),
+      sessionId: payload.sessionId,
+      eventType: payload.eventType,
+    }).lean();
+
+    if (existingSessionVisit) {
+      const companySummary = await Company.findById(existingSessionVisit.company)
+        .select('intentScore intentLevel lastActivityAt')
+        .lean();
+      return {
+        matched: true,
+        result: {
+          statusCode: 200,
+          data: {
+            deduplicated: true,
+            activityId: existingSessionVisit._id,
+            companyId: existingSessionVisit.company,
+            isVerifiedCompany: true,
+            intentScore: companySummary?.intentScore ?? 0,
+            intentLevel: companySummary?.intentLevel ?? 'low',
+          },
+        },
+      };
+    }
+  }
+
   return { matched: false, repeatKey };
 }
 
@@ -214,7 +250,8 @@ export async function listDemoCompanies() {
 async function executeIngestTransaction(payload, { skipRepeat = false } = {}) {
   return runInTransaction(async (session) => {
     const now = new Date();
-    const resolvedCompany = await resolveCompanyForIngestion(payload, session);
+    const { company: resolvedCompany, isVerifiedAssociation } =
+      await resolveCompanyForIngestion(payload, session);
 
     if (!resolvedCompany) {
       // Unverified public contact_submission enquiry
@@ -307,7 +344,7 @@ async function executeIngestTransaction(payload, { skipRepeat = false } = {}) {
             activityId: existingActivity?._id || null,
             leadId: existingLead._id,
             companyId: resolvedCompany._id,
-            isVerifiedCompany: true,
+            isVerifiedCompany: Boolean(existingLead.isVerifiedCompany),
             intentScore: resolvedCompany.intentScore,
             intentLevel: resolvedCompany.intentLevel,
           },
@@ -331,6 +368,29 @@ async function executeIngestTransaction(payload, { skipRepeat = false } = {}) {
           intentLevel: resolvedCompany.intentLevel,
         },
       };
+    }
+
+    if (PAGE_VIEW_EVENTS.has(payload.eventType)) {
+      const existingSessionVisit = await Activity.findOne({
+        visitorId: payload.visitorId,
+        company: resolvedCompany._id,
+        sessionId: payload.sessionId,
+        eventType: payload.eventType,
+      }).session(session);
+
+      if (existingSessionVisit) {
+        return {
+          statusCode: 200,
+          data: {
+            deduplicated: true,
+            activityId: existingSessionVisit._id,
+            companyId: resolvedCompany._id,
+            isVerifiedCompany: true,
+            intentScore: resolvedCompany.intentScore,
+            intentLevel: resolvedCompany.intentLevel,
+          },
+        };
+      }
     }
 
     // Check repeated visit in a new session for the same visitorId + company
@@ -376,48 +436,55 @@ async function executeIngestTransaction(payload, { skipRepeat = false } = {}) {
       }
     }
 
-    // For contact_submission, upsert Contact and create verified Lead
+    // For contact_submission: upsert Contact only for verified demoCompanyId associations.
+    // Domain-matched submissions defer Contact creation until CRM verification (Option B).
     let contactId = null;
     let createdLead = null;
 
     if (payload.eventType === ACTIVITY_EVENT_TYPES.CONTACT_SUBMISSION) {
-      const { firstName, lastName } = parseContactName(payload.metadata.contactName);
-      let contact = await Contact.findOne({
-        company: resolvedCompany._id,
-        email: payload.metadata.contactEmail,
-      }).session(session);
+      if (isVerifiedAssociation) {
+        const { firstName, lastName } = parseContactName(payload.metadata.contactName);
+        let contact = await Contact.findOne({
+          company: resolvedCompany._id,
+          email: payload.metadata.contactEmail,
+        }).session(session);
 
-      if (!contact) {
-        const [insertedContact] = await Contact.create(
-          [
-            {
-              company: resolvedCompany._id,
-              firstName,
-              lastName,
-              email: payload.metadata.contactEmail,
-              owner: resolvedCompany.owner,
-            },
-          ],
-          { session }
-        );
-        contact = insertedContact;
-      }
+        if (!contact) {
+          const [insertedContact] = await Contact.create(
+            [
+              {
+                company: resolvedCompany._id,
+                firstName,
+                lastName,
+                email: payload.metadata.contactEmail,
+                owner: resolvedCompany.owner,
+              },
+            ],
+            { session }
+          );
+          contact = insertedContact;
+        }
 
-      if (!contact.isArchived) {
-        contactId = contact._id;
+        if (!contact.isArchived) {
+          contactId = contact._id;
+        }
       }
 
       const leadTitle =
         payload.metadata.enquirySubject ||
         `ERP Enquiry from ${payload.metadata.contactName}`;
 
+      const enquiryCompanyName = isVerifiedAssociation
+        ? null
+        : payload.metadata.companyName?.trim() || resolvedCompany.name;
+
       const [insertedLead] = await Lead.create(
         [
           {
             title: leadTitle.slice(0, 160),
             company: resolvedCompany._id,
-            isVerifiedCompany: true,
-            enquiryCompanyName: null,
+            isVerifiedCompany: isVerifiedAssociation,
+            enquiryCompanyName,
             enquiryIdempotencyKey: payload.idempotencyKey,
             contact: contactId,
             assignedTo: resolvedCompany.owner,
@@ -463,7 +530,7 @@ async function executeIngestTransaction(payload, { skipRepeat = false } = {}) {
         repeatedVisitActivity,
         lead: createdLead,
         companyId: resolvedCompany._id,
-        isVerifiedCompany: true,
+        isVerifiedCompany: isVerifiedAssociation,
         intentScore: scoreResult.intentScore,
         intentLevel: scoreResult.intentLevel,
       },

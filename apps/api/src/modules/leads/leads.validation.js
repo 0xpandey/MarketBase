@@ -507,3 +507,33 @@ export function validateLinkCompanyBody(req, _res, next) {
     return next(err);
   }
 }
+
+const ALLOWED_ATTRIBUTE_CAMPAIGN_KEYS = new Set(['campaign']);
+
+/**
+ * Validates PATCH /api/v1/leads/:id/campaign request body.
+ */
+export function validateAttributeCampaignBody(req, _res, next) {
+  try {
+    ensurePlainObject(req.body);
+    rejectUnexpectedKeys(req.body, ALLOWED_ATTRIBUTE_CAMPAIGN_KEYS);
+
+    if (!Object.prototype.hasOwnProperty.call(req.body, 'campaign')) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Validation failed.', [
+        { field: 'campaign', message: 'campaign is required (ObjectId string or null).' },
+      ]);
+    }
+
+    const errors = [];
+    const campaign = validateOptionalObjectIdField(req.body.campaign, 'campaign', errors);
+
+    if (errors.length > 0) {
+      return next(new AppError(400, 'VALIDATION_ERROR', 'Validation failed.', errors));
+    }
+
+    req.validatedBody = { campaign };
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}

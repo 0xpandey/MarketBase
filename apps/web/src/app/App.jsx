@@ -3,6 +3,8 @@ import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { AuthProvider } from '../features/auth/AuthContext.jsx';
 import { LoginPage } from '../features/auth/LoginPage.jsx';
 import { ProtectedRoute } from '../features/auth/ProtectedRoute.jsx';
+import { CampaignsPage } from '../features/campaigns/CampaignsPage.jsx';
+import { CampaignDetailPage } from '../features/campaigns/CampaignDetailPage.jsx';
 import { CompaniesPage } from '../features/companies/CompaniesPage.jsx';
 import { CompanyDetailPage } from '../features/companies/CompanyDetailPage.jsx';
 import { ContactsPage } from '../features/contacts/ContactsPage.jsx';
@@ -29,6 +31,8 @@ export function AppRoutes() {
           <Route path="/contacts" element={<ContactsPage />} />
           <Route path="/leads" element={<LeadsPage />} />
           <Route path="/leads/:id" element={<LeadDetailPage />} />
+          <Route path="/campaigns" element={<CampaignsPage />} />
+          <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>
