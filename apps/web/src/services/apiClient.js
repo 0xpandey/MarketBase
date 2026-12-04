@@ -115,7 +115,6 @@ export function createApiClient({
   fetchImpl = (...args) => globalThis.fetch(...args),
   refreshCoordinator = createAuthRefreshCoordinator(),
   getCookieString = () => (typeof document !== 'undefined' ? document.cookie : ''),
-  now = () => Date.now(),
 } = {}) {
   let onSessionExpiredHandler = null;
 
@@ -214,6 +213,19 @@ export function createApiClient({
     return readCsrfCookie(getCookieString());
   }
 
+  async function verifySessionWithBackend() {
+    try {
+      // Uses rawFetch directly so session verification never re-enters the refresh coordinator.
+      await rawFetch('/auth/me', { method: 'GET' });
+      return 'VALID';
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401 && err.code === 'TOKEN_EXPIRED') {
+        return 'EXPIRED';
+      }
+      throw err;
+    }
+  }
+
   async function performRefresh() {
     const csrfToken = await ensureCsrfToken();
     const headers = csrfToken ? { [CSRF_HEADER_NAME]: csrfToken } : {};
@@ -255,9 +267,8 @@ export function createApiClient({
         !_retried;
 
       if (isTokenExpired) {
-        const failedAt = now();
         try {
-          await refreshCoordinator.coordinateRefresh(failedAt, performRefresh);
+          await refreshCoordinator.coordinateRefresh(verifySessionWithBackend, performRefresh);
         } catch (refreshErr) {
           const normalizedErr =
             refreshErr instanceof WebLocksUnavailableError

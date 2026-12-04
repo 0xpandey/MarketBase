@@ -47,7 +47,7 @@ function createMockWebLocks() {
   return { request: requestSpy };
 }
 
-describe('apiClient CSRF, Web Locks & cross-tab refresh coordination', () => {
+describe('apiClient CSRF, Web Locks & post-lock session verification', () => {
   it('fetches CSRF token when cookie is missing and sends X-CSRF-Token + credentials on POST', async () => {
     let cookieJar = '';
     const mockFetch = vi.fn(async (url, options) => {
@@ -82,7 +82,7 @@ describe('apiClient CSRF, Web Locks & cross-tab refresh coordination', () => {
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
-  it('deduplicates concurrent same-tab 401 TOKEN_EXPIRED requests into one /auth/refresh call', async () => {
+  it('verifies /auth/me after acquiring lock, performs one refresh when expired, and deduplicates same-tab requests', async () => {
     const locks = createMockWebLocks();
     const { MockBroadcastChannel, channels } = createMockBroadcastChannelFactory();
     const coordinator = createAuthRefreshCoordinator({
@@ -93,6 +93,7 @@ describe('apiClient CSRF, Web Locks & cross-tab refresh coordination', () => {
 
     let accessValid = false;
     let refreshCalls = 0;
+    let meVerificationCalls = 0;
 
     const mockFetch = vi.fn(async (url, options) => {
       if (url.endsWith('/auth/refresh')) {
@@ -106,6 +107,9 @@ describe('apiClient CSRF, Web Locks & cross-tab refresh coordination', () => {
       }
 
       if (!accessValid) {
+        if (url.endsWith('/auth/me')) {
+          meVerificationCalls += 1;
+        }
         return new Response(
           JSON.stringify({
             success: false,
@@ -126,17 +130,17 @@ describe('apiClient CSRF, Web Locks & cross-tab refresh coordination', () => {
       fetchImpl: mockFetch,
       getCookieString: () => 'mp_csrf=csrf.token',
       refreshCoordinator: coordinator,
-      now: () => 1000,
     });
 
-    const [res1, res2] = await Promise.all([client.get('/auth/me'), client.get('/companies')]);
+    const [res1, res2] = await Promise.all([client.get('/companies'), client.get('/leads')]);
 
-    expect(res1.data.url).toContain('/auth/me');
-    expect(res2.data.url).toContain('/companies');
+    expect(res1.data.url).toContain('/companies');
+    expect(res2.data.url).toContain('/leads');
+    expect(meVerificationCalls).toBe(1);
     expect(refreshCalls).toBe(1);
     expect(locks.request).toHaveBeenCalledWith(AUTH_REFRESH_LOCK_NAME, expect.any(Function));
 
-    // Verify BroadcastChannel payload contains ONLY non-sensitive coordination metadata
+    // BroadcastChannel payload contains ONLY non-sensitive coordination metadata
     expect(channels[0].name).toBe(AUTH_BROADCAST_CHANNEL_NAME);
     expect(channels[0].postedMessages).toEqual([{ type: 'REFRESH_SUCCESS', refreshedAt: 2000 }]);
     const serialized = JSON.stringify(channels[0].postedMessages);
@@ -144,34 +148,133 @@ describe('apiClient CSRF, Web Locks & cross-tab refresh coordination', () => {
     expect(serialized).not.toContain('csrf');
   });
 
-  it('skips duplicate /auth/refresh across tabs when another tab already broadcast REFRESH_SUCCESS', async () => {
+  it('second tab verifies session via /auth/me after lock acquisition and skips refresh when session is already valid', async () => {
     const locks = createMockWebLocks();
     const { MockBroadcastChannel } = createMockBroadcastChannelFactory();
 
-    let currentTime = 1000;
-    const tabACoordinator = createAuthRefreshCoordinator({
-      locks,
-      BroadcastChannelImpl: MockBroadcastChannel,
-      now: () => currentTime,
+    let serverAccessValid = false;
+    let tabBInitialFailed = false;
+    let refreshCount = 0;
+
+    const createTabFetch = (tabId) =>
+      vi.fn(async (url) => {
+        if (url.endsWith('/auth/refresh')) {
+          refreshCount += 1;
+          serverAccessValid = true;
+          return new Response(JSON.stringify({ success: true, data: { user: { id: 'u1' } } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+
+        if (tabId === 'B' && url.endsWith('/companies') && !tabBInitialFailed) {
+          tabBInitialFailed = true;
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: { code: 'TOKEN_EXPIRED', message: 'Access token has expired.' },
+            }),
+            { status: 401, headers: { 'content-type': 'application/json' } }
+          );
+        }
+
+        if (!serverAccessValid) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: { code: 'TOKEN_EXPIRED', message: 'Access token has expired.' },
+            }),
+            { status: 401, headers: { 'content-type': 'application/json' } }
+          );
+        }
+
+        return new Response(JSON.stringify({ success: true, data: { ok: true, url } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      });
+
+    const tabAClient = createApiClient({
+      baseUrl: 'http://localhost:5000/api/v1',
+      fetchImpl: createTabFetch('A'),
+      getCookieString: () => 'mp_csrf=csrf.token',
+      refreshCoordinator: createAuthRefreshCoordinator({
+        locks,
+        BroadcastChannelImpl: MockBroadcastChannel,
+      }),
     });
-    const tabBCoordinator = createAuthRefreshCoordinator({
-      locks,
-      BroadcastChannelImpl: MockBroadcastChannel,
-      now: () => currentTime,
+
+    const tabBFetch = createTabFetch('B');
+    const tabBClient = createApiClient({
+      baseUrl: 'http://localhost:5000/api/v1',
+      fetchImpl: tabBFetch,
+      getCookieString: () => 'mp_csrf=csrf.token',
+      refreshCoordinator: createAuthRefreshCoordinator({
+        locks,
+        BroadcastChannelImpl: MockBroadcastChannel,
+      }),
     });
 
-    // Simulate Tab A refreshing at t=1500 after Tab B's request failed at t=1000
-    currentTime = 1500;
-    const tabAPerformRefresh = vi.fn().mockResolvedValue(undefined);
-    await tabACoordinator.coordinateRefresh(1000, tabAPerformRefresh);
-    expect(tabAPerformRefresh).toHaveBeenCalledTimes(1);
+    // Tab A refreshes first; Tab B also saw 401 TOKEN_EXPIRED and queues behind the lock.
+    const [resA, resB] = await Promise.all([
+      tabAClient.get('/leads'),
+      tabBClient.get('/companies'),
+    ]);
 
-    // Tab B acquires the lock for its t=1000 failure; sees lastBroadcastRefreshAt (1500) > 1000
-    const tabBPerformRefresh = vi.fn().mockResolvedValue(undefined);
-    const result = await tabBCoordinator.coordinateRefresh(1000, tabBPerformRefresh);
+    expect(resA.data.ok).toBe(true);
+    expect(resB.data.ok).toBe(true);
+    expect(refreshCount).toBe(1);
 
-    expect(result).toEqual({ refreshedByOtherTab: true });
-    expect(tabBPerformRefresh).not.toHaveBeenCalled();
+    // Tab B must have called /auth/me to verify the session and skipped /auth/refresh
+    const tabBUrls = tabBFetch.mock.calls.map(([url]) => url);
+    expect(tabBUrls).toContain('http://localhost:5000/api/v1/auth/me');
+    expect(tabBUrls).not.toContain('http://localhost:5000/api/v1/auth/refresh');
+  });
+
+  it('does not loop or call /auth/refresh when /auth/me verification fails with non-expiry auth error', async () => {
+    const onSessionExpired = vi.fn();
+    const locks = createMockWebLocks();
+
+    const mockFetch = vi.fn(async (url) => {
+      if (url.endsWith('/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: 'TOKEN_INVALIDATED', message: 'Session is no longer valid.' },
+          }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: 'TOKEN_EXPIRED', message: 'Access token has expired.' },
+        }),
+        { status: 401, headers: { 'content-type': 'application/json' } }
+      );
+    });
+
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api/v1',
+      fetchImpl: mockFetch,
+      getCookieString: () => 'mp_csrf=csrf.token',
+      refreshCoordinator: createAuthRefreshCoordinator({
+        locks,
+        BroadcastChannelImpl: null,
+      }),
+    });
+    client.setOnSessionExpired(onSessionExpired);
+
+    await expect(client.get('/companies')).rejects.toMatchObject({
+      name: 'ApiClientError',
+      status: 401,
+      code: 'TOKEN_INVALIDATED',
+    });
+
+    // Exactly 1 /companies + 1 /auth/me; ZERO /auth/refresh calls and no recursion
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
   });
 
   it('fails safely without fallback when Web Locks API is unavailable', async () => {
@@ -201,13 +304,12 @@ describe('apiClient CSRF, Web Locks & cross-tab refresh coordination', () => {
     });
     client.setOnSessionExpired(onSessionExpired);
 
-    await expect(client.get('/auth/me')).rejects.toMatchObject({
+    await expect(client.get('/companies')).rejects.toMatchObject({
       name: 'ApiClientError',
       status: 401,
       code: 'WEB_LOCKS_UNAVAILABLE',
     });
 
-    // Must NOT fall back to calling /auth/refresh
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
   });
@@ -251,14 +353,15 @@ describe('apiClient CSRF, Web Locks & cross-tab refresh coordination', () => {
     client.setOnSessionExpired(onSessionExpired);
 
     try {
-      await client.get('/auth/me');
+      await client.get('/companies');
       expect.unreachable('Expected refresh failure to throw');
     } catch (err) {
       expect(err).toBeInstanceOf(ApiClientError);
       expect(err.code).toBe('TOKEN_REUSE_DETECTED');
     }
 
-    expect(mockFetch).toHaveBeenCalledTimes(2);
+    // 1 /companies + 1 /auth/me + 1 /auth/refresh (no retry loop)
+    expect(mockFetch).toHaveBeenCalledTimes(3);
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
   });
 });

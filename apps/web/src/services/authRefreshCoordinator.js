@@ -3,7 +3,7 @@ export const AUTH_BROADCAST_CHANNEL_NAME = 'mp_auth_channel';
 
 /**
  * Error thrown when the browser lacks Web Locks API support required for
- * safe cross-tab refresh coordination, or when refresh coordination fails.
+ * safe cross-tab refresh coordination.
  */
 export class WebLocksUnavailableError extends Error {
   constructor() {
@@ -18,7 +18,8 @@ export class WebLocksUnavailableError extends Error {
 
 /**
  * Coordinates token refresh across same-tab concurrent requests (via `refreshPromise`)
- * and across browser tabs (via mandatory Web Locks API + non-sensitive BroadcastChannel).
+ * and across browser tabs (via mandatory Web Locks API + authoritative backend session re-check).
+ * BroadcastChannel is used strictly for non-sensitive coordination notifications.
  *
  * @param {{
  *   locks?: { request: Function } | null,
@@ -32,7 +33,6 @@ export function createAuthRefreshCoordinator({
   now = () => Date.now(),
 } = {}) {
   let refreshPromise = null;
-  let lastBroadcastRefreshAt = 0;
   const listeners = new Set();
 
   const channel = BroadcastChannelImpl ? new BroadcastChannelImpl(AUTH_BROADCAST_CHANNEL_NAME) : null;
@@ -45,7 +45,6 @@ export function createAuthRefreshCoordinator({
       }
 
       if (payload.type === 'REFRESH_SUCCESS' && typeof payload.refreshedAt === 'number') {
-        lastBroadcastRefreshAt = Math.max(lastBroadcastRefreshAt, payload.refreshedAt);
         for (const listener of listeners) {
           listener({ type: 'REFRESH_SUCCESS', refreshedAt: payload.refreshedAt });
         }
@@ -66,15 +65,23 @@ export function createAuthRefreshCoordinator({
 
   /**
    * Coordinates a single refresh operation across tabs and deduplicates within this tab.
-   * Throws WebLocksUnavailableError if Web Locks API is not supported.
+   * After acquiring the Web Lock, verifies the current session with `verifySession` (`/auth/me`)
+   * before calling `performRefresh`:
+   * - `'VALID'` -> skips refresh and returns `{ refreshedByOtherTab: true }`
+   * - `'EXPIRED'` -> runs `performRefresh()` once and broadcasts non-sensitive `REFRESH_SUCCESS`
+   * - thrown error -> fails safely without calling `performRefresh()`
    *
-   * @param {number} failedAtMs
+   * @param {() => Promise<'VALID' | 'EXPIRED'>} verifySession
    * @param {() => Promise<void>} performRefresh
    * @returns {Promise<{ refreshedByOtherTab: boolean }>}
    */
-  function coordinateRefresh(failedAtMs, performRefresh) {
+  function coordinateRefresh(verifySession, performRefresh) {
     if (!isWebLocksAvailable()) {
       return Promise.reject(new WebLocksUnavailableError());
+    }
+
+    if (typeof verifySession !== 'function' || typeof performRefresh !== 'function') {
+      return Promise.reject(new Error('coordinateRefresh requires verifySession and performRefresh.'));
     }
 
     if (refreshPromise) {
@@ -83,13 +90,13 @@ export function createAuthRefreshCoordinator({
 
     refreshPromise = locks
       .request(AUTH_REFRESH_LOCK_NAME, async () => {
-        if (lastBroadcastRefreshAt > failedAtMs) {
+        const sessionState = await verifySession();
+        if (sessionState === 'VALID') {
           return { refreshedByOtherTab: true };
         }
 
         await performRefresh();
         const refreshedAt = now();
-        lastBroadcastRefreshAt = Math.max(lastBroadcastRefreshAt, refreshedAt);
 
         if (channel) {
           // Only non-sensitive coordination metadata is broadcast; never tokens or credentials.
