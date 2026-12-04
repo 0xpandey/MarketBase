@@ -1,22 +1,21 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
+import { useAuth } from '../features/auth/AuthContext.jsx';
+import {
+  SYSTEM_NAV_ITEMS,
+  WORKSPACE_NAV_ITEMS,
+  canAccessRoles,
+  getRoleLabel,
+} from '../features/auth/roles.js';
 
-const WORKSPACE_LINKS = [
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/companies', label: 'Companies', planned: true },
-  { to: '/contacts', label: 'Contacts', planned: true },
-  { to: '/leads', label: 'Leads', planned: true },
-  { to: '/campaigns', label: 'Campaigns', planned: true },
-  { to: '/analytics', label: 'Analytics', planned: true },
-  { to: '/tasks', label: 'Tasks', planned: true },
-];
+function SidebarNav({ user, onNavigate }) {
+  const visibleWorkspaceLinks = WORKSPACE_NAV_ITEMS.filter((item) =>
+    canAccessRoles(user?.role, item.allowedRoles)
+  );
+  const visibleSystemLinks = SYSTEM_NAV_ITEMS.filter((item) =>
+    canAccessRoles(user?.role, item.allowedRoles)
+  );
 
-const SYSTEM_LINKS = [
-  { to: '/notifications', label: 'Notifications', planned: true },
-  { to: '/settings', label: 'Settings', planned: true },
-];
-
-function SidebarNav({ onNavigate }) {
   return (
     <div className="flex h-full flex-col bg-surface border-r border-hairline">
       <div className="h-[52px] px-4 flex items-center justify-between border-b border-hairline">
@@ -32,7 +31,7 @@ function SidebarNav({ onNavigate }) {
           </span>
         </div>
         <span className="px-2 py-0.5 rounded-control border border-hairline bg-subtle text-[11.5px] font-medium text-ink-secondary">
-          Shell
+          CRM
         </span>
       </div>
 
@@ -42,7 +41,7 @@ function SidebarNav({ onNavigate }) {
             Workspace
           </p>
           <ul className="space-y-1">
-            {WORKSPACE_LINKS.map((item) => (
+            {visibleWorkspaceLinks.map((item) => (
               <li key={item.to}>
                 <NavLink
                   to={item.to}
@@ -71,7 +70,7 @@ function SidebarNav({ onNavigate }) {
             System
           </p>
           <ul className="space-y-1">
-            {SYSTEM_LINKS.map((item) => (
+            {visibleSystemLinks.map((item) => (
               <li key={item.to}>
                 <NavLink
                   to={item.to}
@@ -97,7 +96,8 @@ function SidebarNav({ onNavigate }) {
       </nav>
 
       <div className="p-3 border-t border-hairline text-[12px] leading-[16px] text-ink-muted">
-        Part 06 UI Foundation
+        <p className="font-medium text-ink-primary truncate">{user?.name || 'Signed-in User'}</p>
+        <p className="text-[11.5px] text-ink-secondary truncate">{getRoleLabel(user?.role)}</p>
       </div>
     </div>
   );
@@ -108,13 +108,24 @@ function SidebarNav({ onNavigate }) {
  */
 export function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const { user, logout } = useAuth();
+
+  async function handleLogout() {
+    setIsLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-canvas text-ink-primary flex">
       {/* Desktop fixed sidebar */}
       <aside className="hidden lg:block w-[232px] shrink-0">
         <div className="sticky top-0 h-screen">
-          <SidebarNav />
+          <SidebarNav user={user} />
         </div>
       </aside>
 
@@ -127,7 +138,7 @@ export function AppLayout() {
             onClick={() => setMobileMenuOpen(false)}
           />
           <aside className="relative z-50 w-[232px] h-full shadow-popover">
-            <SidebarNav onNavigate={() => setMobileMenuOpen(false)} />
+            <SidebarNav user={user} onNavigate={() => setMobileMenuOpen(false)} />
           </aside>
         </div>
       )}
@@ -158,9 +169,17 @@ export function AppLayout() {
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="px-2.5 py-1 rounded-control border border-hairline bg-subtle text-[12px] font-medium text-ink-secondary tabular-nums">
-              API v1 Ready
+            <span className="hidden sm:inline-flex px-2.5 py-1 rounded-control border border-hairline bg-subtle text-[12px] font-medium text-ink-secondary">
+              {getRoleLabel(user?.role)}
             </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              className="h-8 px-3 rounded-control border border-strong bg-surface text-[12.5px] font-medium text-ink-primary hover:bg-subtle disabled:opacity-60"
+            >
+              {isLoggingOut ? 'Signing out...' : 'Sign out'}
+            </button>
           </div>
         </header>
 

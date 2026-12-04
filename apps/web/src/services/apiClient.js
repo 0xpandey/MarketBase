@@ -1,4 +1,19 @@
 import { loadWebEnv } from '../config/env.js';
+import {
+  WebLocksUnavailableError,
+  createAuthRefreshCoordinator,
+} from './authRefreshCoordinator.js';
+
+export const CSRF_COOKIE_NAME = 'mp_csrf';
+export const CSRF_HEADER_NAME = 'X-CSRF-Token';
+
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const AUTH_NO_REFRESH_PATHS = new Set([
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/csrf-token',
+]);
 
 /**
  * Normalized error returned by the CRM API client.
@@ -15,6 +30,40 @@ export class ApiClientError extends Error {
     this.details = details;
     this.requestId = requestId;
   }
+}
+
+/**
+ * Reads the readable `mp_csrf` cookie value from `document.cookie`.
+ * Never reads or stores access or refresh tokens.
+ *
+ * @param {string} [cookieString]
+ * @returns {string | null}
+ */
+export function readCsrfCookie(
+  cookieString = typeof document !== 'undefined' ? document.cookie : ''
+) {
+  if (!cookieString || typeof cookieString !== 'string') {
+    return null;
+  }
+
+  const pairs = cookieString.split(';');
+  const prefix = `${CSRF_COOKIE_NAME}=`;
+  for (const rawPair of pairs) {
+    const trimmed = rawPair.trim();
+    if (trimmed.startsWith(prefix)) {
+      const rawValue = trimmed.slice(prefix.length);
+      if (!rawValue) {
+        return null;
+      }
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        return rawValue;
+      }
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -50,11 +99,26 @@ async function safeParseBody(response) {
 }
 
 /**
- * Creates a centralized Fetch-based API client with cookie credentials and normalized errors.
+ * Creates a centralized Fetch-based API client with `credentials: 'include'`,
+ * Signed Double-Submit `X-CSRF-Token` handling, and Web Locks-coordinated 401 refresh.
  *
- * @param {{ baseUrl?: string, fetchImpl?: typeof fetch }} [options]
+ * @param {{
+ *   baseUrl?: string,
+ *   fetchImpl?: typeof fetch,
+ *   refreshCoordinator?: ReturnType<typeof createAuthRefreshCoordinator>,
+ *   getCookieString?: () => string,
+ *   now?: () => number
+ * }} [options]
  */
-export function createApiClient({ baseUrl, fetchImpl = globalThis.fetch } = {}) {
+export function createApiClient({
+  baseUrl,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  refreshCoordinator = createAuthRefreshCoordinator(),
+  getCookieString = () => (typeof document !== 'undefined' ? document.cookie : ''),
+  now = () => Date.now(),
+} = {}) {
+  let onSessionExpiredHandler = null;
+
   const resolveBaseUrl = () => {
     if (baseUrl) {
       return baseUrl.replace(/\/+$/, '');
@@ -62,11 +126,11 @@ export function createApiClient({ baseUrl, fetchImpl = globalThis.fetch } = {}) 
     return loadWebEnv().apiBaseUrl;
   };
 
-  /**
-   * @param {string} path
-   * @param {{ method?: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal }} [options]
-   */
-  async function request(path, { method = 'GET', body, headers = {}, signal } = {}) {
+  function setOnSessionExpired(handler) {
+    onSessionExpiredHandler = typeof handler === 'function' ? handler : null;
+  }
+
+  async function rawFetch(normalizedPath, { method = 'GET', body, headers = {}, signal } = {}) {
     let resolvedBase;
     try {
       resolvedBase = resolveBaseUrl();
@@ -78,9 +142,7 @@ export function createApiClient({ baseUrl, fetchImpl = globalThis.fetch } = {}) 
       });
     }
 
-    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
     const url = `${resolvedBase}${normalizedPath}`;
-
     const requestHeaders = {
       Accept: 'application/json',
       ...headers,
@@ -137,6 +199,108 @@ export function createApiClient({ baseUrl, fetchImpl = globalThis.fetch } = {}) 
     return data;
   }
 
+  async function ensureCsrfToken() {
+    const existing = readCsrfCookie(getCookieString());
+    if (existing) {
+      return existing;
+    }
+
+    const res = await rawFetch('/auth/csrf-token', { method: 'GET' });
+    const fromBody = res?.data?.csrfToken;
+    if (typeof fromBody === 'string' && fromBody) {
+      return fromBody;
+    }
+
+    return readCsrfCookie(getCookieString());
+  }
+
+  async function performRefresh() {
+    const csrfToken = await ensureCsrfToken();
+    const headers = csrfToken ? { [CSRF_HEADER_NAME]: csrfToken } : {};
+    await rawFetch('/auth/refresh', { method: 'POST', headers });
+  }
+
+  /**
+   * @param {string} path
+   * @param {{ method?: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal, _retried?: boolean }} [options]
+   */
+  async function request(
+    path,
+    { method = 'GET', body, headers = {}, signal, _retried = false } = {}
+  ) {
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+    const upperMethod = method.toUpperCase();
+    const requestHeaders = { ...headers };
+
+    if (STATE_CHANGING_METHODS.has(upperMethod) && !requestHeaders[CSRF_HEADER_NAME]) {
+      const csrfToken = await ensureCsrfToken();
+      if (csrfToken) {
+        requestHeaders[CSRF_HEADER_NAME] = csrfToken;
+      }
+    }
+
+    try {
+      return await rawFetch(normalizedPath, {
+        method: upperMethod,
+        body,
+        headers: requestHeaders,
+        signal,
+      });
+    } catch (err) {
+      const isTokenExpired =
+        err instanceof ApiClientError &&
+        err.status === 401 &&
+        err.code === 'TOKEN_EXPIRED' &&
+        !AUTH_NO_REFRESH_PATHS.has(normalizedPath) &&
+        !_retried;
+
+      if (isTokenExpired) {
+        const failedAt = now();
+        try {
+          await refreshCoordinator.coordinateRefresh(failedAt, performRefresh);
+        } catch (refreshErr) {
+          const normalizedErr =
+            refreshErr instanceof WebLocksUnavailableError
+              ? new ApiClientError({
+                  status: 401,
+                  code: refreshErr.code,
+                  message: refreshErr.message,
+                })
+              : refreshErr;
+
+          onSessionExpiredHandler?.(normalizedErr);
+          throw normalizedErr;
+        }
+
+        // Retry once with fresh HttpOnly cookies (and updated CSRF header if state-changing)
+        const retryHeaders = { ...headers };
+        if (STATE_CHANGING_METHODS.has(upperMethod)) {
+          const freshCsrf = readCsrfCookie(getCookieString());
+          if (freshCsrf) {
+            retryHeaders[CSRF_HEADER_NAME] = freshCsrf;
+          }
+        }
+
+        return rawFetch(normalizedPath, {
+          method: upperMethod,
+          body,
+          headers: retryHeaders,
+          signal,
+        });
+      }
+
+      if (
+        err instanceof ApiClientError &&
+        err.status === 401 &&
+        (err.code === 'TOKEN_REUSE_DETECTED' || err.code === 'TOKEN_INVALIDATED')
+      ) {
+        onSessionExpiredHandler?.(err);
+      }
+
+      throw err;
+    }
+  }
+
   return {
     request,
     get: (path, options) => request(path, { ...options, method: 'GET' }),
@@ -144,6 +308,8 @@ export function createApiClient({ baseUrl, fetchImpl = globalThis.fetch } = {}) 
     patch: (path, body, options) => request(path, { ...options, method: 'PATCH', body }),
     put: (path, body, options) => request(path, { ...options, method: 'PUT', body }),
     delete: (path, options) => request(path, { ...options, method: 'DELETE' }),
+    setOnSessionExpired,
+    refreshCoordinator,
   };
 }
 

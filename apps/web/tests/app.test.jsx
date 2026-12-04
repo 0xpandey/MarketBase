@@ -3,14 +3,25 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppRoutes } from '../src/app/App.jsx';
 import { ErrorBoundary } from '../src/components/ErrorBoundary.jsx';
+import { AuthProvider } from '../src/features/auth/AuthContext.jsx';
+
+const MOCK_AUTH_USER = {
+  id: '65f0a1b2c3d4e5f6a7b8c9d0',
+  name: 'Aarav Mehta',
+  email: 'aarav@marketpulse.local',
+  role: 'sales_rep',
+  isActive: true,
+};
 
 describe('MarketPulse CRM app foundation', () => {
-  it('renders the application shell and workspace foundation on /dashboard', () => {
+  it('renders the application shell and workspace foundation on /dashboard when authenticated', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     render(
       <MemoryRouter initialEntries={['/dashboard']}>
-        <AppRoutes />
+        <AuthProvider initialUser={MOCK_AUTH_USER}>
+          <AppRoutes />
+        </AuthProvider>
       </MemoryRouter>
     );
 
@@ -20,10 +31,12 @@ describe('MarketPulse CRM app foundation', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('renders the 404 NotFoundPage for unknown routes', () => {
+  it('renders the 404 NotFoundPage for unknown authenticated routes', () => {
     render(
       <MemoryRouter initialEntries={['/nonexistent-route']}>
-        <AppRoutes />
+        <AuthProvider initialUser={MOCK_AUTH_USER}>
+          <AppRoutes />
+        </AuthProvider>
       </MemoryRouter>
     );
 
