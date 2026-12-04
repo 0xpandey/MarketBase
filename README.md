@@ -1,0 +1,201 @@
+# MarketPulse — AI-Powered B2B Sales & Marketing Intelligence Platform
+
+> **Project Status**: **Part 07A — Authentication Data Layer Complete** — `apps/api` (Express v5 + Mongoose + `/api/v1/health` + Swagger + `User` & `RefreshToken` models, `bcrypt` cost-12 password utilities, and safe CLI `bootstrapAdmin.js`), `apps/web` (MarketPulse CRM shell), and `apps/erp-demo` (NexusERP B2B jewellery ERP website) are implemented and tested. Auth endpoints (login, logout, refresh rotation, CSRF), auth/RBAC middleware, and frontend authentication begin in Part 07B+.
+
+**MarketPulse** is an educational, local-first, full-stack MERN application (`JavaScript`) inspired by B2B Account-Based Marketing (ABM), Go-To-Market (GTM), and sales intelligence workflows. It demonstrates modular-monolith backend architecture, MongoDB data modeling with ACID transactions, cookie-based authentication with rotating refresh tokens and CSRF protection, role-based access control, real-time notifications, and optional provider-independent AI integration.
+
+---
+
+## Problem Statement
+
+B2B sales and marketing teams often operate with fragmented account records, disconnected website engagement signals, manual lead qualification, and limited visibility into which target accounts are actively evaluating their product. MarketPulse models a unified revenue intelligence platform that connects prospect website activity, deterministic buying-intent scoring, targeted ABM campaigns, pipeline management, and executive analytics inside one local-first system.
+
+## Project Objectives & Intended Users
+
+### Core Objectives
+- Demonstrate a clean **Modular Monolith** MERN architecture with strict layer separation (`Route -> Middleware -> Validation -> Controller -> Service -> Model -> MongoDB`).
+- Capture simulated buyer activity from a separate demonstration ERP website (`apps/erp-demo`) and compute deterministic **Buying Intent Scores** (`0–100`).
+- Enforce **backend-authoritative security** across authentication, CSRF, RBAC, resource ownership, and strict input validation.
+- Deliver **persistent + real-time notifications** via MongoDB and room-scoped Socket.IO.
+- Support **optional, provider-independent AI Account Intelligence** while keeping the core platform 100% functional without any AI provider.
+- Run **100% locally** with zero mandatory paid databases, cloud hosting, or external APIs.
+
+### Intended Users (4 Backend-Enforced Roles)
+- **Admin**: Full platform administration, user provisioning, role assignment, and account activation/deactivation.
+- **Sales Manager**: Platform-wide sales visibility, account/lead assignment and reassignment, and team performance analytics.
+- **Sales Representative**: Account and lead management scoped strictly to owned companies (`Company.owner`) and assigned leads (`Lead.assignedTo`).
+- **Marketing Manager**: ABM campaign creation, criteria-based target account selection, and campaign attribution analytics (read-only access to eligible accounts/contacts).
+
+---
+
+## Planned Features & Implementation Status
+
+| Capability | Status | Summary |
+| --- | --- | --- |
+| **Account & Contact Management** | Planned | Company profiles (`prospect`/`customer`/`inactive`), `owner` assignment, archival, and stakeholder directories. |
+| **ERP Demo & Activity Tracking** | Planned | Standalone ERP site (`apps/erp-demo`) emitting idempotent visitor events via explicit `demoCompanyId` or verified corporate email-domain matching. |
+| **Buying Intent Scoring Engine** | Planned | All-time deterministic point accumulation (`0–100`, `Low`/`Medium`/`High`) with repeated-visit detection and recalculation. |
+| **Lead Pipeline** | Planned | 7-stage canonical pipeline (`new`, `contacted`, `qualified`, `proposal`, `negotiation`, `converted`, `lost`) with transactional enquiry conversion. |
+| **ABM Campaigns** | Planned | Audience filtering (e.g., *Jewellery, India, Intent >= 60*), `CampaignAccounts` enrollment, and separate Account & Lead conversion metrics. |
+| **Analytics Dashboard** | Planned | On-demand MongoDB aggregations and Recharts visualizations (no duplicate summary collections). |
+| **Tasks & Real-Time Notifications** | Planned | Due-date tracking, zero-cost in-process due-soon scheduler (`deduplicationKey`), and post-commit Socket.IO delivery. |
+| **Optional AI Account Intelligence** | Planned | Server-side, RBAC-scoped read-only tools backed by a deterministic local fallback or optional local Ollama. |
+
+---
+
+## Technology Stack & Rationale
+
+| Layer | Technology | Rationale |
+| --- | --- | --- |
+| **Frontend (CRM & ERP Demo)** | React.js, JavaScript, Vite, Tailwind CSS | Fast local HMR, feature-oriented SPA structure, and consistent design tokens (`Inter` + `tabular-nums`). |
+| **Data Visualization** | Recharts | Declarative React charts suited for B2B pipeline and campaign analytics. |
+| **Backend** | Node.js (LTS), Express.js, JavaScript | Transparent layered modular monolith without premature microservices overhead. |
+| **Database** | Local MongoDB Community Edition (`rs0`) + Mongoose | Document model with aggregation pipelines, strict schemas, and ACID multi-document transactions. |
+| **Auth & Security** | `HttpOnly` JWT + rotating opaque refresh tokens, `bcrypt`, `helmet`, Signed Double-Submit CSRF | Prevents `localStorage` token theft, enforces token reuse detection, and protects unsafe cookie requests. |
+| **Real-Time** | Socket.IO | Authenticated WebSocket push delivery scoped strictly to `user:<id>` rooms. |
+| **API Documentation** | OpenAPI 3.0 / Swagger | Interactive, API-first endpoint contract documentation. |
+| **Testing** | Vitest, Supertest, React Testing Library | Unified fast test runner across frontend and backend against an isolated `marketpulse_test` DB. |
+| **Optional Local AI** | Ollama (`localhost:11434`) or Local Fallback | Zero-cost local LLM option; core platform requires no AI provider. |
+
+---
+
+## High-Level Architecture
+
+MarketPulse is designed as a **Monorepo** (`D:\MarketBase`) with clear trust and origin boundaries:
+
+1. **MarketPulse CRM (`apps/web`, `localhost:5173`)**: Feature-oriented React SPA communicating with `/api/v1` via `HttpOnly` cookies + `X-CSRF-Token` and Socket.IO.
+2. **ERP Demo Website (`apps/erp-demo`, `localhost:5174`)**: Separate-origin fictional ERP site sending unauthenticated public events to `/api/v1/activities/ingest` (zero CRM cookies).
+3. **Express Modular Monolith (`apps/api`, `localhost:5000`)**: Domain-oriented modules (`auth`, `users`, `companies`, `contacts`, `leads`, `activities`, `intent`, `campaigns`, `analytics`, `tasks`, `notifications`, `ai`) + in-process task scheduler.
+4. **Local MongoDB (`localhost:27017`, `rs0`)**: Stores **10 collections** — `Users`, `RefreshTokens`, `Companies`, `Contacts`, `Leads`, `Activities`, `Campaigns`, `CampaignAccounts`, `Tasks`, and `Notifications`.
+
+> **Diagrams**: Full Mermaid system architecture, 10-collection ER diagram, and transactional ERP event-flow sequence diagram are documented in [ARCHITECTURE.md](./ARCHITECTURE.md) (Sections 1.4, 6.4, and 9.3).
+
+---
+
+## Security & Authorization Overview
+
+- **Admin-Controlled Provisioning (No Public Registration)**: Users are created exclusively by an `Admin` (`POST /api/v1/users`). First-Admin setup uses a local CLI bootstrap script with no hardcoded credentials.
+- **Cookie Auth, Rotation & Cross-Tab Concurrency *(Approved Design)***: Short-lived `HttpOnly` JWT access tokens (`15m`) pair with SHA-256-hashed rotating opaque refresh tokens (`7d`). Browser-side cross-tab coordination requires the **Web Locks API** (`navigator.locks`) alongside same-tab `refreshPromise` and non-sensitive `BroadcastChannel` timestamps (never tokens or credentials); if `navigator.locks` is unavailable, automatic refresh fails safely with an actionable user message rather than silently falling back to an in-tab-only mutex. Backend security enforcement remains unconditional: atomic rotation and strict token-reuse detection revoke the entire token family with zero grace period, and `iat` (Unix seconds) is normalized against `passwordChangedAt` on verification.
+- **CSRF & CORS**: Signed Double-Submit `X-CSRF-Token` + `Origin`/`Referer` validation protect unsafe cookie-authenticated requests. CORS allowlists exact origins with zero wildcard `*` credentials.
+- **Strict Validation & NoSQL Defense**: Endpoints reject unexpected fields (`400`) by default, validate strict per-event activity metadata, allowlist filter/sort fields, and construct queries server-side without corrupting legitimate text (`$`, `.`).
+- **Socket.IO Authorization**: Handshake cookie auth + personal `user:<userId>` rooms only (no broad role-room broadcasts of sensitive records).
+
+---
+
+## ERP Activity Tracking, Intent Scoring & Campaign Attribution
+
+### ERP Identity & Intent Scoring
+- **Honest Demo Identification**: IP addresses are never used to guess B2B company identities. Simulated browsing uses a validated `demoCompanyId` switcher (`isDemoAccount: true`), while contact-form submissions match normalized corporate email domains against existing `Companies.domain` (excluding consumer domains). Unmatched submissions never auto-create fake companies; they create **unverified enquiry leads** (`company: null`, `isVerifiedCompany: false`) routed to a triage Sales Manager.
+- **Intent Scoring (`0–100`)**: All-time accumulation of `+5` (Homepage), `+10` (Product), `+20` (Pricing), `+15` (Brochure), `+30` (Contact Submission), and `+10` (Repeated Visit across a new session), capped at `100` (`0–39` Low, `40–69` Medium, `70–100` High).
+- **Transactional Consistency & Idempotency**: Multi-document enquiry ingestion runs inside a MongoDB transaction with durable idempotency (`Activities.idempotencyKey` and `Leads.enquiryIdempotencyKey` for both verified and unverified enquiries) and targeted `E11000` recovery for primary vs. `repeated_visit` events; Socket.IO events emit only after commit.
+- **Manual Campaign Attribution (`P6 — Approved Option A`)**: New ERP enquiries default to `campaign: null` (`source: 'erp_enquiry'`). The ERP browser never supplies a trusted `campaignId`, and the backend never arbitrarily selects an active campaign. Marketing Managers and Sales Managers manually associate eligible enquiries/leads with campaigns inside the CRM through authorized backend operations.
+
+### Campaign Conversion Definitions
+- **Account Conversion Rate**: `(distinct target companies with >= 1 converted lead / distinct target companies) × 100`
+- **Lead Conversion Rate**: `(distinct converted leads / distinct generated leads) × 100`
+
+---
+
+## Design System & UX Overview
+
+MarketPulse is designed as a **calm, high-signal, analytical B2B workspace** built for daily operational speed—avoiding generic SaaS gradients, glassmorphism, or decorative charts without business meaning.
+
+- **Visual Direction**: **Warm Slate** (`#F6F7F9` canvas, `#FFFFFF` surfaces, `#E2E8F0` `1px` structural borders) paired with **Deep Signal Teal** (`#0F766E`) primary accents and semantic intent indicators (`High` 70–100, `Medium` 40–69, `Low` 0–39). Typography uses **`Inter`** exclusively with `tabular-nums` on all scores, currency figures, and dates.
+- **CRM Information Architecture (14 Pages)**: `/login`, `/dashboard`, `/companies`, `/companies/:id` (with Intent Breakdown & Activity Timeline), `/contacts`, `/leads`, `/leads/:id`, `/campaigns`, `/campaigns/:id`, `/analytics` (6 non-duplicative Recharts views), `/tasks`, `/notifications`, `/settings`, and `/admin/users` (plus an optional `AI Assistant` slide-over drawer).
+- **Role-Scoped Experiences**: Navigation, dashboard priorities, and UI actions adapt to `Admin`, `Sales Manager`, `Sales Representative`, and `Marketing Manager` for clarity while relying strictly on backend RBAC and ownership enforcement.
+- **Standalone ERP Demo Site (`apps/erp-demo`)**: A 6-page B2B ERP vendor website (`Home`, `Product`, `Pricing`, `About`, `Contact`, `Brochure`) with a Demo Company Switcher and honest corporate email-domain matching.
+
+> **Full UX Blueprint**: Detailed component specs, 14-page state matrices, textual wireframes, 8 end-to-end user journeys, and WCAG 2.1 AA / responsive rules are documented in [ARCHITECTURE.md](./ARCHITECTURE.md) (Sections 22–27).
+
+---
+
+## Monorepo Setup & Configuration
+
+> **Note**: `apps/api` (Part 05), `apps/web` (Part 06), and `apps/erp-demo` (Part 06) foundations are implemented with dependencies installed and tests passing. Auth, RBAC, visitor tracking, and CRM domain features are scheduled for Part 07+.
+
+- **Workspace Configuration**: `npm workspaces` (`apps/*`) defined in root [package.json](./package.json) with workspace manifests (`@marketpulse/api`, `@marketpulse/web`, `@marketpulse/erp-demo`).
+- **Setup Prerequisites**: Node.js (`>=20.0.0`), npm (`>=10.0.0`), local MongoDB Community Edition (`localhost:27017` initialized as single-node replica set `rs0` for multi-document transactions), and optional Ollama (`localhost:11434`).
+- **Frontend Architecture & API Client**:
+  - **`apps/web` (MarketPulse CRM, `localhost:5173`)**: React 19, Vite 8, Tailwind CSS 3 (`Inter` font, Warm Slate `#F6F7F9`, Deep Signal Teal `#0F766E`, `tabular-nums`), React Router v7 (`AppLayout` with `232px` sidebar / mobile drawer, `ShellDashboardPage`, `NotFoundPage`), `ErrorBoundary`, and `src/services/apiClient.js`.
+  - **`apps/erp-demo` (NexusERP Demo Site, `localhost:5174`)**: Independent React 19 + Vite 8 + Tailwind CSS 3 marketing site (`MarketingLayout` with responsive navbar/footer, 6 routes: `/`, `/product`, `/pricing`, `/about`, `/contact`, `/brochure`, `NotFoundPage`), `ErrorBoundary`, and `src/services/apiClient.js`.
+  - **Centralized Fetch API Clients**: Both frontends validate `VITE_API_BASE_URL` via `src/config/env.js`, send `credentials: 'include'`, normalize 4xx/5xx/non-JSON/network errors into `ApiClientError` (sanitizing 5xx server messages), and store zero tokens in `localStorage` or `sessionStorage`.
+- **Authentication Data Layer (`Part 07A`)**:
+  - `User` model (`apps/api/src/modules/users/user.model.js`): Strict schema (`admin`, `sales_manager`, `sales_rep`, `marketing_manager` with no default role), `passwordHash` (`select: false` and stripped in `toJSON`/`toObject`), normalized unique `email`, and `{ role, isActive }` index.
+  - `RefreshToken` model (`apps/api/src/modules/auth/refreshToken.model.js`): Stores SHA-256 `tokenHash` (never raw tokens), `familyId`, revocation metadata, and TTL index on `expiresAt`.
+  - Password utilities (`apps/api/src/modules/auth/password.utils.js`): `bcrypt` hashing (cost factor `12`), verification, and policy validation (`12–72` UTF-8 bytes) without logging secrets.
+  - **Safe Initial Admin Bootstrap (`apps/api/src/scripts/bootstrapAdmin.js`)**: Separate from API startup; requires explicit temporary environment variables (`BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` with `>= 12` characters) and aborts without overwriting if any `admin` user already exists:
+    ```powershell
+    # PowerShell (temporary env vars scoped to current shell session)
+    $env:BOOTSTRAP_ADMIN_NAME="Platform Admin"
+    $env:BOOTSTRAP_ADMIN_EMAIL="admin@marketpulse.local"
+    $env:BOOTSTRAP_ADMIN_PASSWORD="<min-12-char-secret>"
+    node apps/api/src/scripts/bootstrapAdmin.js
+    Remove-Item Env:BOOTSTRAP_ADMIN_NAME, Env:BOOTSTRAP_ADMIN_EMAIL, Env:BOOTSTRAP_ADMIN_PASSWORD
+    ```
+- **Available Scripts**:
+  - `npm run workspaces:config` (`npm pkg get workspaces`) — prints the configured npm workspace pattern (`"apps/*"`).
+  - **Backend (`apps/api`)**: `npm run dev --workspace=apps/api` (`node --watch src/server.js`), `npm start --workspace=apps/api`, `npm test --workspace=apps/api`, `npm run test:unit --workspace=apps/api`, `npm run test:integration --workspace=apps/api`.
+  - **CRM Frontend (`apps/web`)**: `npm run dev --workspace=apps/web` (`5173`), `npm run build --workspace=apps/web`, `npm test --workspace=apps/web`.
+  - **ERP Demo (`apps/erp-demo`)**: `npm run dev --workspace=apps/erp-demo` (`5174`), `npm run build --workspace=apps/erp-demo`, `npm test --workspace=apps/erp-demo`.
+- **Ports**: CRM (`5173`), ERP Demo (`5174`), Express API & Swagger (`5000`, `/api/v1/health`, `/api-docs` in `development`), MongoDB (`27017`).
+- **Environment Templates** *(local-development placeholders only; real `.env*` files are excluded by [`.gitignore`](./.gitignore))*:
+  - [`apps/api/.env.example`](./apps/api/.env.example): `NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_TEST_URI`, `JWT_ACCESS_SECRET`, `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_SECRET`, `JWT_REFRESH_EXPIRES_IN`, `CSRF_SECRET`, `CORS_ORIGINS`, `AI_PROVIDER` (`none` default), `OLLAMA_BASE_URL`, `OLLAMA_MODEL`.
+  - [`apps/web/.env.example`](./apps/web/.env.example): `VITE_API_BASE_URL`, `VITE_SOCKET_URL`.
+  - [`apps/erp-demo/.env.example`](./apps/erp-demo/.env.example): `VITE_API_BASE_URL`.
+
+---
+
+## Testing Strategy
+
+- **Unified Runner**: **Vitest** across `apps/api` and `apps/web`, paired with **Supertest** (HTTP/DB integration) and **React Testing Library** (UI states & validation).
+- **Isolated Test Database**: Tests run strictly against `MONGODB_TEST_URI` (`marketpulse_test`) with a connection-name guard before any cleanup—never touching `marketpulse_dev`.
+- **Verification Standard**: Test results are reported strictly with `PASS`, `FAIL`, `NOT RUN`, or `BLOCKED` per [AGENTS.md](./AGENTS.md).
+
+---
+
+## Project Documentation & Planned Structure
+
+- **[AGENTS.md](./AGENTS.md)** — Engineering constitution, permission gates, coding/security rules, and reporting protocol.
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — Complete technical specification, 10-collection data model, RBAC matrix, API inventory, security/transaction design, and Part 03 UX & Design System blueprint.
+
+```text
+D:\MarketBase\
+├── AGENTS.md
+├── ARCHITECTURE.md
+├── README.md
+├── .gitignore
+├── package.json          # npm workspaces root ("apps/*")
+└── apps/
+    ├── web/              # Main MarketPulse React CRM (localhost:5173) — scaffolded
+    │   ├── package.json
+    │   ├── .env.example
+    │   └── src/          # app/, features/, components/, layouts/, services/, hooks/, utils/, styles/
+    ├── erp-demo/         # Separate ERP Demo Website (localhost:5174) — scaffolded
+    │   ├── package.json
+    │   ├── .env.example
+    │   └── src/          # pages/, components/, tracking/
+    └── api/              # Express Modular Monolith Backend (localhost:5000) — scaffolded
+        ├── package.json
+        ├── .env.example
+        ├── src/          # config/, middleware/, socket/, jobs/, scripts/, shared/, modules/ (12 domains)
+        └── tests/        # setup/, unit/, integration/
+# Planned: docs/ (OpenAPI specs, DB notes, ADRs, Postman collection)
+```
+
+---
+
+## Current Project Status & Roadmap
+
+- [x] **Task 01**: Engineering Constitution (`AGENTS.md`) authored and refined.
+- [x] **Task 02 (Part 02)**: Backend, database, and security architecture documented; **P1–P6** and cross-tab refresh policy formally approved.
+- [x] **Task 03 (Part 03)**: Design System & UX Blueprint documented in `ARCHITECTURE.md` (Sections 22–27) and summarized in `README.md`.
+- [x] **Task 04 (Part 04)**: Monorepo project foundation (`.gitignore`, root/workspace `package.json`, `.env.example` templates, and `apps/*` directory scaffolding).
+- [x] **Task 05 (Part 05)**: Backend & Database foundation (`apps/api` Express app, env validation, Pino logger, Helmet/CORS, centralized error handler, MongoDB connection lifecycle, `/api/v1/health`, `/api-docs`, and Vitest + Supertest tests).
+- [x] **Task 06 (Part 06)**: Frontend & ERP Demo foundation (`apps/web` CRM shell & design tokens, `apps/erp-demo` NexusERP 6-page layout, Fetch `apiClient`s, `ErrorBoundary`, React Router, and Vitest + RTL tests).
+- [x] **Task 07A (Part 07A)**: Authentication data layer (`User` and `RefreshToken` Mongoose models, `bcrypt` cost-12 password utilities, safe CLI `bootstrapAdmin.js`, and unit/integration tests against `marketpulse_test`).
+- [ ] **Part 07B+ *(Not Started)***: Auth endpoints (login, logout, refresh rotation, CSRF) & RBAC middleware -> Companies & Contacts -> Leads -> ERP Demo & Activity Ingestion -> Intent Scoring -> Campaigns -> Analytics -> Tasks & Socket.IO -> Optional AI -> Hardening & Full Test Suite.
+
+## Known Limitations & Future Scope
+
+- **Current State**: Backend (`apps/api` with verified local MongoDB `rs0` connectivity and Part 07A authentication data layer), CRM shell (`apps/web`), and NexusERP marketing shell (`apps/erp-demo`) foundations are implemented and tested; login/logout/refresh endpoints, CSRF protection, auth/RBAC middleware, frontend `AuthContext`, Socket.IO, visitor tracking, and CRM domain modules are not implemented yet.
+- **MVP Scope Boundaries**: In-process task due-soon scheduler assumes a single API process; intent scoring uses all-time accumulation (rolling 30-day decay, multi-instance distributed locking, Playwright E2E, and optional Python ML pipelines are deferred to future phases).

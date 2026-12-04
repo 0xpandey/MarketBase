@@ -1,0 +1,16 @@
+{
+  "name": "marketpulse",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MarketPulse — AI-Powered B2B Sales & Marketing Intelligence Platform (Local-First MERN Monorepo)",
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "workspaces:config": "npm pkg get workspaces"
+  }
+}

@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+build/
+.vite/
+
+# Test & coverage outputs
+coverage/
+.vitest/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local environment files (never ignore .env.example templates)
+.env
+.env.local
+.env.*.local
+!.env.example
+!**/.env.example
+
+# Temporary & cache files
+tmp/
+temp/
+*.tmp
+*.temp
+.eslintcache
+
+# Editor & OS artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~

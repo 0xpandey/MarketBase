@@ -1,0 +1,62 @@
+import http from 'node:http';
+import { initEnv } from './config/env.js';
+import { createLogger } from './config/logger.js';
+import { connectDB, disconnectDB } from './config/db.js';
+import { createApp } from './app.js';
+
+const env = initEnv();
+const logger = createLogger({ level: env.logLevel, nodeEnv: env.nodeEnv });
+
+async function startServer() {
+  await connectDB(env.mongoUri, logger);
+
+  const app = createApp({ config: env, logger });
+  const server = http.createServer(app);
+
+  await new Promise((resolve) => {
+    server.listen(env.port, resolve);
+  });
+
+  logger.info(
+    {
+      port: env.port,
+      nodeEnv: env.nodeEnv,
+      swaggerEnabled: env.swaggerEnabled,
+    },
+    `MarketPulse API listening on port ${env.port}`
+  );
+
+  let isShuttingDown = false;
+
+  const shutdown = async (signal) => {
+    if (isShuttingDown) {
+      return;
+    }
+    isShuttingDown = true;
+
+    logger.info({ signal }, 'Graceful shutdown initiated');
+
+    server.close(async (closeErr) => {
+      if (closeErr) {
+        logger.error({ err: closeErr }, 'Error closing HTTP server');
+        process.exit(1);
+      }
+
+      try {
+        await disconnectDB(logger);
+        process.exit(0);
+      } catch (dbErr) {
+        logger.error({ err: dbErr }, 'Error disconnecting from MongoDB');
+        process.exit(1);
+      }
+    });
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+startServer().catch((err) => {
+  logger.fatal({ err }, 'Failed to start MarketPulse API server');
+  process.exit(1);
+});
