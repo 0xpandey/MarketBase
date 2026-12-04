@@ -58,7 +58,7 @@ export async function recalculateCompanyScore(
   const updated = await Company.findByIdAndUpdate(
     objectId,
     { $set: updateFields },
-    { new: true, session }
+    { returnDocument: 'after', session }
   );
 
   if (!updated) {

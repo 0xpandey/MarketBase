@@ -131,7 +131,11 @@ export function createSocketAuthMiddleware({ jwtAccessSecret }) {
  * @returns {import('socket.io').Server}
  */
 export function initSocketServer(httpServer, { config, logger } = {}) {
-  const allowlist = new Set(config?.corsOrigins || []);
+  const allowedOrigins =
+    Array.isArray(config?.authAllowedOrigins) && config.authAllowedOrigins.length > 0
+      ? config.authAllowedOrigins
+      : config?.corsOrigins || [];
+  const allowlist = new Set(allowedOrigins);
 
   const io = new SocketIOServer(httpServer, {
     path: SOCKET_IO_PATH,

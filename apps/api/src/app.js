@@ -48,18 +48,30 @@ export function createApp({ config, logger } = {}) {
   app.use(requestIdMiddleware);
   app.use(createHttpLogger(appLogger));
   app.use(helmet());
-  app.use(createCorsMiddleware(config.corsOrigins));
   app.use('/api/v1/activities/ingest', express.json({ limit: '16kb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(cookieParser());
+
+  // Public ERP demo ingestion routes: allow ERP origin with credentials: false.
+  app.use(
+    '/api/v1/activities',
+    createCorsMiddleware(config.corsOrigins, { credentials: false }),
+    createActivityRoutes({ config })
+  );
+
+  // CRM & authenticated routes: allow only trusted CRM origins with credentials: true.
+  const crmAllowedOrigins =
+    Array.isArray(config.authAllowedOrigins) && config.authAllowedOrigins.length > 0
+      ? config.authAllowedOrigins
+      : config.corsOrigins;
+  app.use(createCorsMiddleware(crmAllowedOrigins, { credentials: true }));
 
   if (config.swaggerEnabled) {
     app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
   }
 
   app.use('/api/v1/health', healthRoutes);
-  app.use('/api/v1/activities', createActivityRoutes({ config }));
 
   if (config.jwtAccessSecret && config.csrfSecret) {
     app.use('/api/v1/auth', createAuthRoutes({ config }));

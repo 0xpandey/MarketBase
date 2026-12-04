@@ -730,7 +730,7 @@ None — all Part 02 architecture decisions (**P1–P6** and the cross-tab refre
 10. **Task 12 — Analytics Dashboard**: MongoDB aggregations, KPIs, 6 Recharts visualizations.
 11. **Task 13 — Tasks, Scheduler & Socket.IO Notifications**: In-process due-soon scheduler (`deduplicationKey`), post-commit Socket.IO.
 12. **Task 14 — Optional AI Account Intelligence**: Provider adapter, 5 RBAC-scoped tools, AI drawer/view.
-13. **Task 15 — Security Hardening, Full Test Suite & Final Docs**: Rate limits, NoSQL/CSRF tests, Postman collection, `README.md` finalization.
+13. **Task 15 — Security Hardening, Full Test Suite & Final Docs**: CORS & Socket.IO origin isolation (`authAllowedOrigins` with `credentials: true` for CRM/Socket.IO; `corsOrigins` with `credentials: false` for `/api/v1/activities/*`), security & E2E lifecycle tests (`securityHardening.test.js`, `e2eWorkflows.test.js`), Mongoose `returnDocument: 'after'` cleanup, and `README.md`/`ARCHITECTURE.md` finalization. *(Note: `/api/v1/users` CRUD, `PATCH /api/v1/auth/password`, and `high_intent_company`/`campaign_target_reached` triggers remain deferred beyond Part 15.)*
 
 ### 21.1 Analytics Metric Definitions & Date Semantics (Part 12)
 

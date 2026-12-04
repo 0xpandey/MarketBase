@@ -369,7 +369,7 @@ describe('Refresh token lifecycle, rotation & reuse detection (MongoDB rs0 integ
       .set('Cookie', [`mp_refresh_token=${rawRefreshToken}`, `mp_csrf=${csrfToken}`])
       .set('X-CSRF-Token', csrfToken);
     expect(erpOriginRes.status).toBe(403);
-    expect(erpOriginRes.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+    expect(erpOriginRes.body.error.code).toBe('CORS_ORIGIN_DENIED');
 
     const evilOriginRes = await request(app)
       .post('/api/v1/auth/refresh')

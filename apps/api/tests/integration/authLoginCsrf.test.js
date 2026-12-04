@@ -499,7 +499,7 @@ describe('Auth login, access tokens & CSRF (HTTP + MongoDB integration)', () => 
     }
   });
 
-  it('rejects ERP demo origin (5174) for CRM authentication and CSRF while preserving general CORS', async () => {
+  it('rejects ERP demo origin (5174) for CRM authentication, CSRF, and CRM routes while allowing public ERP ingestion', async () => {
     const isolatedApp = createApp({ config: testConfig });
     const erpOrigin = 'http://localhost:5174';
 
@@ -507,7 +507,7 @@ describe('Auth login, access tokens & CSRF (HTTP + MongoDB integration)', () => 
       .get('/api/v1/auth/csrf-token')
       .set('Origin', erpOrigin);
     expect(csrfFromErp.status).toBe(403);
-    expect(csrfFromErp.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+    expect(csrfFromErp.body.error.code).toBe('CORS_ORIGIN_DENIED');
 
     const csrfFromCrm = await request(isolatedApp)
       .get('/api/v1/auth/csrf-token')
@@ -522,7 +522,7 @@ describe('Auth login, access tokens & CSRF (HTTP + MongoDB integration)', () => 
       .set('X-CSRF-Token', csrfToken)
       .send({ email: 'a@b.com', password: 'Password#2026!' });
     expect(loginFromErp.status).toBe(403);
-    expect(loginFromErp.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+    expect(loginFromErp.body.error.code).toBe('CORS_ORIGIN_DENIED');
 
     const logoutFromErp = await request(isolatedApp)
       .post('/api/v1/auth/logout')
@@ -530,7 +530,7 @@ describe('Auth login, access tokens & CSRF (HTTP + MongoDB integration)', () => 
       .set('Cookie', [`mp_csrf=${csrfToken}`])
       .set('X-CSRF-Token', csrfToken);
     expect(logoutFromErp.status).toBe(403);
-    expect(logoutFromErp.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+    expect(logoutFromErp.body.error.code).toBe('CORS_ORIGIN_DENIED');
 
     const logoutFromErpReferer = await request(isolatedApp)
       .post('/api/v1/auth/logout')
@@ -540,11 +540,13 @@ describe('Auth login, access tokens & CSRF (HTTP + MongoDB integration)', () => 
     expect(logoutFromErpReferer.status).toBe(403);
     expect(logoutFromErpReferer.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
 
-    // Non-auth general CORS still allows configured CORS_ORIGINS (e.g. ERP demo on /api/v1/health)
-    const generalCorsRes = await request(isolatedApp)
-      .get('/api/v1/health')
+    // Public ERP ingestion route allows ERP origin without credentials
+    const erpPublicRes = await request(isolatedApp)
+      .get('/api/v1/activities/demo-companies')
       .set('Origin', erpOrigin);
-    expect(generalCorsRes.headers['access-control-allow-origin']).toBe(erpOrigin);
+    expect(erpPublicRes.status).toBe(200);
+    expect(erpPublicRes.headers['access-control-allow-origin']).toBe(erpOrigin);
+    expect(erpPublicRes.headers['access-control-allow-credentials']).toBeUndefined();
   });
 
   it('enforces login rate limiting (10 req / 15m -> 429 RATE_LIMITED on 11th request)', async () => {
