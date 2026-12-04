@@ -88,7 +88,7 @@ export function createApiClient({ baseUrl, fetchImpl = globalThis.fetch } = {}) 
 
     const fetchOptions = {
       method,
-      credentials: 'include',
+      credentials: 'omit',
       headers: requestHeaders,
       signal,
     };

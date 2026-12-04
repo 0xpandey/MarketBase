@@ -32,6 +32,14 @@ export const openApiSpec = {
       name: 'Leads',
       description: 'Canonical 7-stage B2B sales lead pipeline endpoints',
     },
+    {
+      name: 'Activities',
+      description: 'Public ERP demo activity ingestion and company activity timeline endpoints',
+    },
+    {
+      name: 'Intent',
+      description: 'Deterministic buying intent scoring and recalculation endpoints',
+    },
   ],
   paths: {
     '/health': {
@@ -354,6 +362,74 @@ export const openApiSpec = {
         },
       },
     },
+    '/activities/demo-companies': {
+      get: {
+        tags: ['Activities'],
+        summary: 'List predefined active demo companies for the ERP Demo Company Switcher',
+        operationId: 'listDemoCompanies',
+        responses: {
+          200: { description: 'List of active demo companies ({ id, name })' },
+          403: { description: 'Origin not allowed' },
+        },
+      },
+    },
+    '/activities/ingest': {
+      post: {
+        tags: ['Activities'],
+        summary: 'Ingest an ERP demo visitor activity event with idempotency and intent scoring',
+        operationId: 'ingestActivity',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/ActivityIngestInput' },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Activity recorded and intent score recalculated' },
+          200: { description: 'Idempotent replay of previously ingested event' },
+          400: { description: 'Strict schema, metadata, or demo company validation error' },
+          403: { description: 'Origin not allowed' },
+          404: { description: 'Demo company not found' },
+          413: { description: 'Payload exceeds 16 KB limit' },
+          429: { description: 'Rate limit exceeded (60 req/min)' },
+        },
+      },
+    },
+    '/companies/{id}/activities': {
+      get: {
+        tags: ['Activities'],
+        summary: 'List paginated activity timeline for a company (RBAC and ownership scoped)',
+        operationId: 'listCompanyActivities',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'eventType', in: 'query', schema: { type: 'string' } },
+          { name: 'page', in: 'query', schema: { type: 'integer' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer' } },
+        ],
+        responses: {
+          200: { description: 'Paginated company activities' },
+          400: { description: 'Invalid ObjectId or query parameters' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Company not found' },
+        },
+      },
+    },
+    '/companies/{id}/intent/recalculate': {
+      post: {
+        tags: ['Intent'],
+        summary: 'Deterministically recalculate company intentScore and intentLevel from Activities',
+        operationId: 'recalculateCompanyIntent',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Recalculated intentScore and intentLevel' },
+          400: { description: 'Invalid ObjectId' },
+          403: { description: 'Forbidden (Admin and Sales Manager only)' },
+          404: { description: 'Company not found' },
+        },
+      },
+    },
   },
   components: {
     schemas: {
@@ -388,6 +464,28 @@ export const openApiSpec = {
           department: { type: 'string', maxLength: 100 },
           isPrimary: { type: 'boolean' },
           owner: { type: 'string' },
+        },
+      },
+      ActivityIngestInput: {
+        type: 'object',
+        required: ['visitorId', 'sessionId', 'eventType', 'idempotencyKey'],
+        properties: {
+          visitorId: { type: 'string', format: 'uuid' },
+          sessionId: { type: 'string', format: 'uuid' },
+          eventType: {
+            type: 'string',
+            enum: [
+              'homepage_visit',
+              'product_visit',
+              'pricing_visit',
+              'brochure_download',
+              'contact_submission',
+            ],
+          },
+          idempotencyKey: { type: 'string', maxLength: 256 },
+          demoCompanyId: { type: 'string', nullable: true },
+          pageUrl: { type: 'string', maxLength: 500 },
+          metadata: { type: 'object' },
         },
       },
       ErrorResponse: {

@@ -10,7 +10,7 @@ describe('apps/erp-demo env & apiClient', () => {
     expect(() => loadErpEnv({})).toThrow(/Missing required environment variable VITE_API_BASE_URL/);
   });
 
-  it('handles successful JSON responses with credentials: include', async () => {
+  it('handles successful JSON responses with credentials: omit', async () => {
     const mockFetch = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ success: true, data: [] }), {
         status: 200,
@@ -27,7 +27,7 @@ describe('apps/erp-demo env & apiClient', () => {
     expect(res).toEqual({ success: true, data: [] });
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:5000/api/v1/activities/demo-companies',
-      expect.objectContaining({ credentials: 'include' })
+      expect.objectContaining({ credentials: 'omit' })
     );
   });
 

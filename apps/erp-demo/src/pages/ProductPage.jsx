@@ -1,3 +1,5 @@
+import { usePageActivityTracking } from '../tracking/usePageActivityTracking.js';
+
 const MODULES = [
   { name: 'Finance & Metal Accounting', summary: 'Multi-currency, bullion rate locks, and automated tax ledgers.' },
   { name: 'Supply Chain & Vault Inventory', summary: 'Lot-level diamond grading, RFID tag support, and branch transfers.' },
@@ -9,6 +11,8 @@ const MODULES = [
  * NexusERP Product overview page.
  */
 export function ProductPage() {
+  usePageActivityTracking('product_visit', 'NexusERP — Product Modules', '/product');
+
   return (
     <div className="max-w-6xl mx-auto py-14 px-4 sm:px-6">
       <h1 className="text-[28px] font-semibold tracking-[-0.015em] text-erp-navy">

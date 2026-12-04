@@ -50,3 +50,30 @@ export async function archiveCompany(id, client = apiClient) {
   const res = await client.delete(`/companies/${id}`);
   return res?.data?.company || null;
 }
+
+/**
+ * Fetches paginated activity timeline for a company.
+ */
+export async function listCompanyActivities(id, params = {}, client = apiClient) {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      searchParams.set(key, String(value));
+    }
+  }
+  const query = searchParams.toString();
+  const path = query ? `/companies/${id}/activities?${query}` : `/companies/${id}/activities`;
+  const res = await client.get(path);
+  return {
+    activities: res?.data?.activities || [],
+    meta: res?.meta || { page: 1, limit: 20, total: 0, totalPages: 1 },
+  };
+}
+
+/**
+ * Deterministically recalculates a company's intentScore and intentLevel (Admin / Sales Manager).
+ */
+export async function recalculateCompanyIntent(id, client = apiClient) {
+  const res = await client.post(`/companies/${id}/intent/recalculate`, {});
+  return res?.data || null;
+}

@@ -16,6 +16,10 @@ function normalizeError(err) {
       return new AppError(400, 'INVALID_JSON', 'Malformed JSON request body.');
     }
 
+    if (err.type === 'entity.too.large' || err.status === 413) {
+      return new AppError(413, 'PAYLOAD_TOO_LARGE', 'Request payload exceeds the allowed size limit.');
+    }
+
     if (err.name === 'ValidationError' && err.errors) {
       const details = Object.values(err.errors).map((item) => ({
         field: item.path,

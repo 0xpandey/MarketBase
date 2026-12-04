@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { usePageActivityTracking } from '../tracking/usePageActivityTracking.js';
 
 const PILLARS = [
   {
@@ -22,6 +23,8 @@ const PILLARS = [
  * NexusERP Home landing page.
  */
 export function HomePage() {
+  usePageActivityTracking('homepage_visit', 'NexusERP — Home', '/');
+
   return (
     <div>
       <section className="bg-erp-section border-b border-erp-border py-16 sm:py-20 px-4 sm:px-6">

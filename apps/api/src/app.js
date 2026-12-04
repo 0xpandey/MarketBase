@@ -8,6 +8,7 @@ import { openApiSpec } from './config/swagger.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createAuthRoutes } from './modules/auth/auth.routes.js';
+import { createActivityRoutes } from './modules/activities/activities.routes.js';
 import { createCompanyRoutes } from './modules/companies/companies.routes.js';
 import { createContactRoutes } from './modules/contacts/contacts.routes.js';
 import { createLeadRoutes } from './modules/leads/leads.routes.js';
@@ -43,6 +44,7 @@ export function createApp({ config, logger } = {}) {
   app.use(createHttpLogger(appLogger));
   app.use(helmet());
   app.use(createCorsMiddleware(config.corsOrigins));
+  app.use('/api/v1/activities/ingest', express.json({ limit: '16kb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(cookieParser());
@@ -52,6 +54,7 @@ export function createApp({ config, logger } = {}) {
   }
 
   app.use('/api/v1/health', healthRoutes);
+  app.use('/api/v1/activities', createActivityRoutes({ config }));
 
   if (config.jwtAccessSecret && config.csrfSecret) {
     app.use('/api/v1/auth', createAuthRoutes({ config }));

@@ -4,6 +4,9 @@ import { requirePermission } from '../../middleware/authorize.js';
 import { createCsrfProtectionMiddleware } from '../../middleware/csrf.js';
 import { validateObjectIdParam } from '../../shared/objectId.js';
 import { PERMISSIONS } from '../auth/permissions.js';
+import { activitiesController } from '../activities/activities.controller.js';
+import { validateListCompanyActivitiesQuery } from '../activities/activities.validation.js';
+import { intentController } from '../intent/intent.controller.js';
 import { companiesController } from './companies.controller.js';
 import {
   validateCreateCompanyBody,
@@ -74,6 +77,22 @@ export function createCompanyRoutes({ config }) {
     requirePermission(PERMISSIONS.COMPANIES_ARCHIVE),
     validateObjectIdParam('id'),
     companiesController.archive
+  );
+
+  router.get(
+    '/:id/activities',
+    requirePermission(PERMISSIONS.ACTIVITIES_READ),
+    validateObjectIdParam('id'),
+    validateListCompanyActivitiesQuery,
+    activitiesController.listForCompany
+  );
+
+  router.post(
+    '/:id/intent/recalculate',
+    csrfProtection,
+    requirePermission(PERMISSIONS.INTENT_RECALCULATE),
+    validateObjectIdParam('id'),
+    intentController.recalculate
   );
 
   return router;

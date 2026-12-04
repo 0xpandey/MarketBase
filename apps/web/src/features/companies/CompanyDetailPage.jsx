@@ -14,15 +14,25 @@ import { CreateLeadModal } from '../leads/CreateLeadModal.jsx';
 import { createLead, listLeads } from '../leads/leadsApi.js';
 import { LeadStageBadge } from '../leads/LeadStageBadge.jsx';
 import { ArchiveConfirmModal } from './ArchiveConfirmModal.jsx';
-import { archiveCompany, getCompany, updateCompany } from './companiesApi.js';
 import {
+  archiveCompany,
+  getCompany,
+  listCompanyActivities,
+  recalculateCompanyIntent,
+  updateCompany,
+} from './companiesApi.js';
+import {
+  ACTIVITY_EVENT_LABELS,
+  ACTIVITY_EVENT_TYPES,
   COMPANY_SIZE_LABELS,
   COMPANY_STATUS_LABELS,
   COMPANY_STATUS_STYLES,
   INTENT_LEVEL_LABELS,
   INTENT_LEVEL_STYLES,
   OBJECT_ID_REGEX,
+  formatActivityMetadataSummary,
   formatCurrency,
+  formatDateTime,
   formatNumber,
   formatShortDate,
 } from './companyConstants.js';
@@ -76,6 +86,15 @@ export function CompanyDetailPage() {
   const [isCreatingLead, setIsCreatingLead] = useState(false);
   const [createLeadError, setCreateLeadError] = useState('');
 
+  // Activity Timeline & Intent recalculation
+  const [activities, setActivities] = useState([]);
+  const [activitiesMeta, setActivitiesMeta] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [activityEventFilter, setActivityEventFilter] = useState('');
+  const [activityPage, setActivityPage] = useState(1);
+  const [isLoadingActivities, setIsLoadingActivities] = useState(false);
+  const [activitiesError, setActivitiesError] = useState('');
+  const [isRecalculatingIntent, setIsRecalculatingIntent] = useState(false);
+
   const fetchWorkspace = useCallback(async () => {
     setIsLoading(true);
     setLoadError('');
@@ -98,6 +117,56 @@ export function CompanyDetailPage() {
   useEffect(() => {
     fetchWorkspace();
   }, [fetchWorkspace]);
+
+  const fetchActivities = useCallback(async () => {
+    setIsLoadingActivities(true);
+    setActivitiesError('');
+    try {
+      const res = await listCompanyActivities(id, {
+        eventType: activityEventFilter || undefined,
+        page: activityPage,
+        limit: 10,
+      });
+      setActivities(res.activities || []);
+      setActivitiesMeta(res.meta || { page: 1, limit: 10, total: 0, totalPages: 1 });
+    } catch (err) {
+      setActivitiesError(err?.message || 'Unable to load activity timeline.');
+    } finally {
+      setIsLoadingActivities(false);
+    }
+  }, [id, activityEventFilter, activityPage]);
+
+  useEffect(() => {
+    if (company) {
+      fetchActivities();
+    }
+  }, [company, fetchActivities]);
+
+  async function handleRecalculateIntent() {
+    setIsRecalculatingIntent(true);
+    setActionError('');
+    setSuccessMessage('');
+    try {
+      const result = await recalculateCompanyIntent(id);
+      if (result) {
+        setCompany((prev) =>
+          prev
+            ? {
+                ...prev,
+                intentScore: result.intentScore,
+                intentLevel: result.intentLevel,
+                lastActivityAt: result.lastActivityAt ?? prev.lastActivityAt,
+              }
+            : prev
+        );
+      }
+      setSuccessMessage('Buying intent score recalculated.');
+    } catch (err) {
+      setActionError(err?.message || 'Failed to recalculate buying intent.');
+    } finally {
+      setIsRecalculatingIntent(false);
+    }
+  }
 
   async function handleEditCompanySubmit(payload) {
     setIsSavingCompany(true);
@@ -381,15 +450,27 @@ export function CompanyDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left Column: Firmographics, Stored Intent & Future Activity Placeholder */}
         <div className="lg:col-span-5 space-y-4">
-          {/* Stored Intent Score */}
+          {/* Buying Intent Score */}
           <section className="rounded-card border border-hairline bg-surface p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-[15px] font-semibold text-ink-primary">Buying Intent</h2>
-              <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-control border text-[12px] font-medium ${intentStyle.badge}`}
-              >
-                {INTENT_LEVEL_LABELS[intentLevel]}
-              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-control border text-[12px] font-medium ${intentStyle.badge}`}
+                >
+                  {INTENT_LEVEL_LABELS[intentLevel]}
+                </span>
+                {canManageOwnerOrArchive && !company.isArchived && (
+                  <button
+                    type="button"
+                    disabled={isRecalculatingIntent}
+                    onClick={handleRecalculateIntent}
+                    className="h-7 px-2.5 rounded-control border border-strong bg-surface text-[12px] font-medium text-ink-primary hover:bg-subtle disabled:opacity-50"
+                  >
+                    {isRecalculatingIntent ? 'Recalculating...' : 'Recalculate'}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="flex items-baseline justify-between">
               <span className="text-[24px] leading-[32px] font-semibold tabular-nums text-ink-primary">
@@ -405,9 +486,8 @@ export function CompanyDetailPage() {
                 style={{ width: `${Math.min(100, Math.max(0, intentScore))}%` }}
               />
             </div>
-            <p className="text-[12px] text-ink-muted">
-              Reflects the stored account intent score. Automated ERP activity tracking and intent
-              recalculation will be connected in a later phase.
+            <p className="text-[11.5px] text-ink-muted tabular-nums">
+              Weights: +5 Home · +10 Product · +20 Pricing · +15 Brochure · +30 Contact · +10 Repeat
             </p>
           </section>
 
@@ -473,14 +553,124 @@ export function CompanyDetailPage() {
             </dl>
           </section>
 
+          {/* Activity Timeline */}
+          <section className="rounded-card border border-hairline bg-surface p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-ink-primary">
+                Activity Timeline ({activitiesMeta.total ?? activities.length})
+              </h2>
+              <select
+                aria-label="Filter activities by event type"
+                value={activityEventFilter}
+                onChange={(e) => {
+                  setActivityEventFilter(e.target.value);
+                  setActivityPage(1);
+                }}
+                className="h-8 px-2.5 rounded-control border border-strong bg-surface text-[12.5px] text-ink-primary"
+              >
+                <option value="">All Events</option>
+                {ACTIVITY_EVENT_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {ACTIVITY_EVENT_LABELS[type] || type}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {isLoadingActivities ? (
+              <div role="status" className="py-4 text-center text-[13px] text-ink-secondary">
+                Loading activity timeline...
+              </div>
+            ) : activitiesError ? (
+              <div
+                role="alert"
+                className="rounded-control border border-[#fecaca] bg-[#fef2f2] p-3 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[#991b1b]"
+              >
+                <span>{activitiesError}</span>
+                <button
+                  type="button"
+                  onClick={fetchActivities}
+                  className="h-7 px-2.5 rounded-control border border-[#fecaca] bg-surface text-[12px] font-medium text-[#991b1b] hover:bg-[#fef2f2]"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : activities.length === 0 ? (
+              <p className="text-[13px] text-ink-muted py-3">
+                {activityEventFilter
+                  ? 'No activities match the selected event type.'
+                  : 'No ERP activity recorded yet for this account.'}
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <ul className="relative border-l-2 border-hairline ml-2 space-y-3 pl-4">
+                  {activities.map((activity) => {
+                    const actId = activity._id || activity.id;
+                    const summary = formatActivityMetadataSummary(activity);
+                    return (
+                      <li key={actId} className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-brand-primary border-2 border-surface"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[13px] font-medium text-ink-primary">
+                            {ACTIVITY_EVENT_LABELS[activity.eventType] || activity.eventType}
+                          </span>
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-control border border-[#a7f3d0] bg-[#ecfdf5] text-[11px] font-medium tabular-nums text-[#065f46]">
+                            +{activity.pointsAwarded} pts
+                          </span>
+                        </div>
+                        {summary && (
+                          <p className="text-[12px] text-ink-secondary mt-0.5 break-words">
+                            {summary}
+                          </p>
+                        )}
+                        <p className="text-[11.5px] text-ink-muted tabular-nums mt-0.5">
+                          {formatDateTime(activity.occurredAt || activity.createdAt)}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {activitiesMeta.totalPages > 1 && (
+                  <div className="flex items-center justify-between pt-2 border-t border-hairline text-[12px] text-ink-secondary">
+                    <span className="tabular-nums">
+                      Page {activitiesMeta.page} of {activitiesMeta.totalPages}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={activityPage <= 1}
+                        onClick={() => setActivityPage((p) => Math.max(1, p - 1))}
+                        className="h-7 px-2.5 rounded-control border border-strong bg-surface text-ink-primary disabled:opacity-50"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        type="button"
+                        disabled={activityPage >= activitiesMeta.totalPages}
+                        onClick={() => setActivityPage((p) => p + 1)}
+                        className="h-7 px-2.5 rounded-control border border-strong bg-surface text-ink-primary disabled:opacity-50"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
           {/* Planned Modules Notice */}
           <section className="rounded-card border border-hairline bg-subtle p-4 space-y-1.5">
             <h2 className="text-[14px] font-semibold text-ink-primary">
-              Activity Timeline &amp; Campaigns
+              Campaigns &amp; Follow-up Tasks
             </h2>
             <p className="text-[12.5px] text-ink-secondary">
-              ERP buyer activity timelines, ABM campaign enrollments, and follow-up tasks are
-              planned for upcoming milestones and are not yet enabled.
+              ABM campaign enrollments and follow-up tasks are planned for upcoming milestones and
+              are not yet enabled.
             </p>
           </section>
         </div>

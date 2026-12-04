@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
+import { DemoCompanySwitcher } from '../components/DemoCompanySwitcher.jsx';
+import { DemoProvider } from '../tracking/DemoContext.jsx';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', end: true },
@@ -16,11 +18,10 @@ export function MarketingLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="min-h-screen flex flex-col bg-erp-canvas text-erp-navy">
-      {/* Subtle simulation notice bar */}
-      <div className="bg-erp-navy text-white text-[12px] leading-[16px] py-2 px-4 text-center">
-        NexusERP Demonstration Site — Local MarketPulse Ecosystem (Port 5174)
-      </div>
+    <DemoProvider>
+      <div className="min-h-screen flex flex-col bg-erp-canvas text-erp-navy">
+        {/* Demo Company Switcher & simulation notice bar */}
+        <DemoCompanySwitcher />
 
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 bg-erp-canvas/95 backdrop-blur border-b border-erp-border">
@@ -143,5 +144,6 @@ export function MarketingLayout() {
         </div>
       </footer>
     </div>
+    </DemoProvider>
   );
 }

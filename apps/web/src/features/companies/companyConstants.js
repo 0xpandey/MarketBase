@@ -27,6 +27,63 @@ export const INTENT_LEVEL_LABELS = Object.freeze({
   high: 'High',
 });
 
+export const ACTIVITY_EVENT_TYPES = Object.freeze([
+  'homepage_visit',
+  'product_visit',
+  'pricing_visit',
+  'brochure_download',
+  'contact_submission',
+  'repeated_visit',
+]);
+
+export const ACTIVITY_EVENT_LABELS = Object.freeze({
+  homepage_visit: 'Visited Home Page',
+  product_visit: 'Viewed Product Modules',
+  pricing_visit: 'Visited Pricing Page',
+  brochure_download: 'Downloaded Brochure',
+  contact_submission: 'Submitted Contact Form',
+  repeated_visit: 'Repeated Session Visit',
+});
+
+export function formatActivityMetadataSummary(activity) {
+  const meta = activity?.metadata || {};
+  switch (activity?.eventType) {
+    case 'brochure_download':
+      return [meta.brochureName, meta.brochureVersion ? `v${meta.brochureVersion}` : '']
+        .filter(Boolean)
+        .join(' · ');
+    case 'contact_submission':
+      return [
+        meta.contactName,
+        meta.contactEmail,
+        meta.enquirySubject ? `"${meta.enquirySubject}"` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    case 'repeated_visit':
+      return 'New browser session detected for returning visitor';
+    case 'homepage_visit':
+    case 'product_visit':
+    case 'pricing_visit':
+      return meta.pageTitle || activity.pageUrl || '';
+    default:
+      return '';
+  }
+}
+
+export function formatDateTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export const INTENT_LEVEL_STYLES = Object.freeze({
   high: {
     badge: 'border-[#a7f3d0] bg-[#ecfdf5] text-[#065f46]',

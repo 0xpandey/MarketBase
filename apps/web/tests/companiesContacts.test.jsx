@@ -14,6 +14,8 @@ vi.mock('../src/features/companies/companiesApi.js', () => ({
   createCompany: vi.fn(),
   updateCompany: vi.fn(),
   archiveCompany: vi.fn(),
+  listCompanyActivities: vi.fn(),
+  recalculateCompanyIntent: vi.fn(),
 }));
 
 vi.mock('../src/features/contacts/contactsApi.js', () => ({
@@ -106,6 +108,10 @@ function renderWithAuth(initialEntry, user = SALES_MANAGER) {
 describe('Companies & Contacts UI (RTL)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    companiesApi.listCompanyActivities.mockResolvedValue({
+      activities: [],
+      meta: { page: 1, limit: 10, total: 0, totalPages: 1 },
+    });
   });
 
   it('renders Companies list states, Create Company modal, Archive confirmation, and error retry', async () => {
@@ -302,5 +308,83 @@ describe('Companies & Contacts UI (RTL)', () => {
         })
       );
     });
+  });
+
+  it('renders Company Activity Timeline states, filter, and role-scoped Intent Recalculate', async () => {
+    companiesApi.getCompany.mockResolvedValue(SAMPLE_COMPANIES[0]);
+    contactsApi.listContacts.mockResolvedValue({
+      contacts: [],
+      meta: { page: 1, limit: 50, total: 0, totalPages: 1 },
+    });
+    leadsApi.listLeads.mockResolvedValue({
+      leads: [],
+      meta: { page: 1, limit: 50, total: 0, totalPages: 1 },
+    });
+    companiesApi.listCompanyActivities
+      .mockRejectedValueOnce(new Error('Timeline unavailable'))
+      .mockResolvedValueOnce({
+        activities: [
+          {
+            _id: '65f1d0000000000000000001',
+            eventType: 'pricing_visit',
+            pointsAwarded: 20,
+            metadata: { pageTitle: 'NexusERP — Pricing' },
+            occurredAt: '2026-12-04T10:00:00.000Z',
+          },
+          {
+            _id: '65f1d0000000000000000002',
+            eventType: 'brochure_download',
+            pointsAwarded: 15,
+            metadata: { brochureName: 'NexusERP_2026_Overview.pdf', brochureVersion: '2026.1' },
+            occurredAt: '2026-12-04T09:50:00.000Z',
+          },
+        ],
+        meta: { page: 1, limit: 10, total: 2, totalPages: 1 },
+      })
+      .mockResolvedValueOnce({
+        activities: [],
+        meta: { page: 1, limit: 10, total: 0, totalPages: 1 },
+      });
+    companiesApi.recalculateCompanyIntent.mockResolvedValue({
+      intentScore: 35,
+      intentLevel: 'low',
+      lastActivityAt: '2026-12-04T10:00:00.000Z',
+    });
+
+    const { unmount } = renderWithAuth('/companies/65f1b0000000000000000001', SALES_MANAGER);
+
+    expect(await screen.findByText('Timeline unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('+20 pts')).toBeInTheDocument();
+    expect(screen.getByText('NexusERP_2026_Overview.pdf · v2026.1')).toBeInTheDocument();
+
+    // Filter by eventType -> empty state for filter
+    fireEvent.change(screen.getByLabelText('Filter activities by event type'), {
+      target: { value: 'contact_submission' },
+    });
+    expect(
+      await screen.findByText('No activities match the selected event type.')
+    ).toBeInTheDocument();
+
+    // Recalculate Intent button works for Sales Manager
+    fireEvent.click(screen.getByRole('button', { name: 'Recalculate' }));
+    await waitFor(() => {
+      expect(companiesApi.recalculateCompanyIntent).toHaveBeenCalledWith(
+        '65f1b0000000000000000001'
+      );
+    });
+    expect(await screen.findByText('35 / 100')).toBeInTheDocument();
+
+    unmount();
+
+    // Sales Rep should not see Recalculate button
+    companiesApi.listCompanyActivities.mockResolvedValue({
+      activities: [],
+      meta: { page: 1, limit: 10, total: 0, totalPages: 1 },
+    });
+    renderWithAuth('/companies/65f1b0000000000000000001', SALES_REP);
+    await screen.findByText('Aura Jewels Pvt Ltd');
+    expect(screen.queryByRole('button', { name: 'Recalculate' })).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { usePageActivityTracking } from '../tracking/usePageActivityTracking.js';
 
 const TIERS = [
   {
@@ -25,6 +26,8 @@ const TIERS = [
  * NexusERP Pricing page.
  */
 export function PricingPage() {
+  usePageActivityTracking('pricing_visit', 'NexusERP — Pricing', '/pricing');
+
   return (
     <div className="max-w-6xl mx-auto py-14 px-4 sm:px-6">
       <h1 className="text-[28px] font-semibold tracking-[-0.015em] text-erp-navy">
