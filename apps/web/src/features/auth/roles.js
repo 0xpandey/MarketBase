@@ -16,9 +16,9 @@ export const ROLE_LABELS = Object.freeze({
 
 export const WORKSPACE_NAV_ITEMS = Object.freeze([
   { to: '/dashboard', label: 'Dashboard', allowedRoles: ALL_ACTIVE_ROLES },
-  { to: '/companies', label: 'Companies', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
-  { to: '/contacts', label: 'Contacts', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
-  { to: '/leads', label: 'Leads', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
+  { to: '/companies', label: 'Companies', allowedRoles: ALL_ACTIVE_ROLES },
+  { to: '/contacts', label: 'Contacts', allowedRoles: ALL_ACTIVE_ROLES },
+  { to: '/leads', label: 'Leads', allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/campaigns', label: 'Campaigns', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/analytics', label: 'Analytics', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/tasks', label: 'Tasks', planned: true, allowedRoles: ALL_ACTIVE_ROLES },

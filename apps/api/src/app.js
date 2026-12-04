@@ -8,6 +8,9 @@ import { openApiSpec } from './config/swagger.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createAuthRoutes } from './modules/auth/auth.routes.js';
+import { createCompanyRoutes } from './modules/companies/companies.routes.js';
+import { createContactRoutes } from './modules/contacts/contacts.routes.js';
+import { createLeadRoutes } from './modules/leads/leads.routes.js';
 import healthRoutes from './modules/health/health.routes.js';
 
 /**
@@ -52,6 +55,9 @@ export function createApp({ config, logger } = {}) {
 
   if (config.jwtAccessSecret && config.csrfSecret) {
     app.use('/api/v1/auth', createAuthRoutes({ config }));
+    app.use('/api/v1/companies', createCompanyRoutes({ config }));
+    app.use('/api/v1/contacts', createContactRoutes({ config }));
+    app.use('/api/v1/leads', createLeadRoutes({ config }));
   }
 
   app.use(notFoundHandler);

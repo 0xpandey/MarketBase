@@ -1,6 +1,6 @@
 # MarketPulse — AI-Powered B2B Sales & Marketing Intelligence Platform
 
-> **Project Status**: **Part 07D — Frontend Authentication & Session Management Complete** — `apps/api` (Express v5 + Mongoose `rs0` + `/api/v1/health` + Swagger + Part 07A–07C auth & RBAC), `apps/web` (MarketPulse CRM with `AuthContext`, `/login`, `ProtectedRoute`, role-aware navigation, `X-CSRF-Token` `apiClient`, and mandatory Web Locks + `BroadcastChannel` cross-tab refresh coordination), and `apps/erp-demo` (NexusERP B2B jewellery ERP website) are implemented and tested. User management and CRM domain modules begin in Part 08+.
+> **Project Status**: **Part 09 — Companies & Contacts Management Complete** — `apps/api` (Express v5 + Mongoose `rs0` + `/api/v1/health` + Swagger + Part 07A–07C auth & RBAC + Part 08 Leads Pipeline API + Part 09 Companies, Contacts & Lead Link/Verify Company APIs), `apps/web` (MarketPulse CRM with `AuthContext`, `/login`, `ProtectedRoute`, role-aware navigation, `X-CSRF-Token` `apiClient`, Web Locks + `BroadcastChannel` cross-tab refresh coordination, `/companies`, `/companies/:id`, `/contacts`, and `/leads` + `/leads/:id` Pipeline UI with searchable Company/Contact selectors), and `apps/erp-demo` (NexusERP B2B jewellery ERP website) are implemented and tested.
 
 **MarketPulse** is an educational, local-first, full-stack MERN application (`JavaScript`) inspired by B2B Account-Based Marketing (ABM), Go-To-Market (GTM), and sales intelligence workflows. It demonstrates modular-monolith backend architecture, MongoDB data modeling with ACID transactions, cookie-based authentication with rotating refresh tokens and CSRF protection, role-based access control, real-time notifications, and optional provider-independent AI integration.
 
@@ -32,10 +32,10 @@ B2B sales and marketing teams often operate with fragmented account records, dis
 
 | Capability | Status | Summary |
 | --- | --- | --- |
-| **Account & Contact Management** | Planned | Company profiles (`prospect`/`customer`/`inactive`), `owner` assignment, archival, and stakeholder directories. |
+| **Account & Contact Management** | Implemented (Part 09) | Company profiles (`prospect`/`customer`/`inactive`), `owner` assignment, soft archival, Company Detail workspace (`/companies/:id`), stakeholder directory (`/contacts`) with atomic single-primary-contact enforcement, and searchable selectors + Link/Verify Company integration in Leads. |
 | **ERP Demo & Activity Tracking** | Planned | Standalone ERP site (`apps/erp-demo`) emitting idempotent visitor events via explicit `demoCompanyId` or verified corporate email-domain matching. |
 | **Buying Intent Scoring Engine** | Planned | All-time deterministic point accumulation (`0–100`, `Low`/`Medium`/`High`) with repeated-visit detection and recalculation. |
-| **Lead Pipeline** | Planned | 7-stage canonical pipeline (`new`, `contacted`, `qualified`, `proposal`, `negotiation`, `converted`, `lost`) with transactional enquiry conversion. |
+| **Lead Pipeline** | Implemented (Part 08) | 7-stage canonical pipeline (`new`, `contacted`, `qualified`, `proposal`, `negotiation`, `converted`, `lost`), backend transition validation, RBAC scoping, and `/leads` + `/leads/:id` CRM UI. |
 | **ABM Campaigns** | Planned | Audience filtering (e.g., *Jewellery, India, Intent >= 60*), `CampaignAccounts` enrollment, and separate Account & Lead conversion metrics. |
 | **Analytics Dashboard** | Planned | On-demand MongoDB aggregations and Recharts visualizations (no duplicate summary collections). |
 | **Tasks & Real-Time Notifications** | Planned | Due-date tracking, zero-cost in-process due-soon scheduler (`deduplicationKey`), and post-commit Socket.IO delivery. |
@@ -212,9 +212,11 @@ D:\MarketBase\
 - [x] **Task 07B2 (Part 07B2)**: Opaque refresh-token issuance, `POST /api/v1/auth/refresh` transactional atomic rotation, zero-grace-period reuse detection & token-family revocation, and logout refresh-token revocation.
 - [x] **Task 07C (Part 07C)**: Backend RBAC (`requireRole`, `requirePermission`), canonical role-permission matrix, server-side query scoping, resource ownership & company-boundary IDOR checks, and `ObjectId` validation.
 - [x] **Task 07D (Part 07D)**: Frontend CRM authentication (`AuthContext`, `/login`, `ProtectedRoute`, role-aware navigation, `X-CSRF-Token` `apiClient`, Web Locks + `BroadcastChannel` cross-tab refresh & logout coordination).
-- [ ] **Part 08+ *(Not Started)***: Admin User Management & Password Change -> Companies & Contacts -> Leads -> ERP Demo & Activity Ingestion -> Intent Scoring -> Campaigns -> Analytics -> Tasks & Socket.IO -> Optional AI -> Hardening & Full Test Suite.
+- [x] **Task 08 (Part 08)**: Leads Pipeline (`Lead` Mongoose model, strict validation, RBAC-scoped CRUD, canonical 7-stage transition validation with `lostReason` and transactional `CampaignAccounts` sync, OpenAPI docs, `/leads` Table/Board UI & `/leads/:id` detail view, and Vitest/Supertest/RTL tests).
+- [x] **Task 09 (Part 09)**: Companies & Contacts Management (`Company` and `Contact` Mongoose models & indexes, RBAC-scoped CRUD + soft archival, atomic `Set as Primary` contact transaction, `/companies`, `/companies/:id`, and `/contacts` CRM UI, searchable `CompanySelector` & `ContactSelector` in Leads, `PATCH /api/v1/leads/:id/link-company`, OpenAPI docs, and Vitest/Supertest/RTL tests).
+- [ ] **Part 10+ *(Not Started)***: ERP Demo & Activity Ingestion -> Intent Scoring -> Campaigns -> Analytics -> Tasks & Socket.IO -> Optional AI -> Hardening & Full Test Suite.
 
 ## Known Limitations & Future Scope
 
-- **Current State**: Backend (`apps/api` with verified local MongoDB `rs0` connectivity and Part 07A–07C auth/RBAC), CRM frontend (`apps/web` with Part 07D authentication & session management), and NexusERP marketing shell (`apps/erp-demo`) are implemented and tested; user management endpoints/UI, password-change flow, Socket.IO, visitor tracking, and CRM domain modules are not implemented yet.
+- **Current State**: Backend (`apps/api` with verified local MongoDB `rs0` connectivity, Part 07A–07C auth/RBAC, Part 08 Leads Pipeline, and Part 09 Companies & Contacts), CRM frontend (`apps/web` with Part 07D auth, `/companies`, `/companies/:id`, `/contacts`, and `/leads` + `/leads/:id`), and NexusERP marketing shell (`apps/erp-demo`) are implemented and tested; user management endpoints/UI (`/api/v1/users`), password-change flow, Socket.IO, ERP visitor activity ingestion, intent scoring recalculation, campaigns, analytics, tasks, and AI assistant are not implemented yet.
 - **MVP Scope Boundaries**: In-process task due-soon scheduler assumes a single API process; intent scoring uses all-time accumulation (rolling 30-day decay, multi-instance distributed locking, Playwright E2E, and optional Python ML pipelines are deferred to future phases).

@@ -3,6 +3,11 @@ import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { AuthProvider } from '../features/auth/AuthContext.jsx';
 import { LoginPage } from '../features/auth/LoginPage.jsx';
 import { ProtectedRoute } from '../features/auth/ProtectedRoute.jsx';
+import { CompaniesPage } from '../features/companies/CompaniesPage.jsx';
+import { CompanyDetailPage } from '../features/companies/CompanyDetailPage.jsx';
+import { ContactsPage } from '../features/contacts/ContactsPage.jsx';
+import { LeadDetailPage } from '../features/leads/LeadDetailPage.jsx';
+import { LeadsPage } from '../features/leads/LeadsPage.jsx';
 import { AppLayout } from '../layouts/AppLayout.jsx';
 import { NotFoundPage } from './NotFoundPage.jsx';
 import { ShellDashboardPage } from './ShellDashboardPage.jsx';
@@ -19,6 +24,11 @@ export function AppRoutes() {
         <Route element={<AppLayout />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<ShellDashboardPage />} />
+          <Route path="/companies" element={<CompaniesPage />} />
+          <Route path="/companies/:id" element={<CompanyDetailPage />} />
+          <Route path="/contacts" element={<ContactsPage />} />
+          <Route path="/leads" element={<LeadsPage />} />
+          <Route path="/leads/:id" element={<LeadDetailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>
