@@ -7,6 +7,11 @@ import {
   assertNoOwnershipEscalation,
   buildLeadScopeFilter,
 } from '../auth/authorization.policy.js';
+import {
+  NOTIFICATION_ENTITY_TYPES,
+  NOTIFICATION_TYPES,
+} from '../notifications/notification.model.js';
+import { createAndDeliverNotification } from '../notifications/notifications.service.js';
 import { USER_ROLES, User } from '../users/user.model.js';
 import {
   ALLOWED_LEAD_TRANSITIONS,
@@ -328,6 +333,21 @@ export async function createLead(actor, payload) {
     notes: payload.notes ?? '',
   });
 
+  if (String(lead.assignedTo) !== String(actor.id)) {
+    try {
+      await createAndDeliverNotification({
+        recipient: lead.assignedTo,
+        type: NOTIFICATION_TYPES.LEAD_ASSIGNED,
+        title: `New lead assigned: ${lead.title}`,
+        message: `${actor.name || 'A team member'} assigned lead "${lead.title}" to you.`,
+        entityType: NOTIFICATION_ENTITY_TYPES.LEAD,
+        entityId: lead._id,
+      });
+    } catch {
+      // Notification delivery failure must not roll back committed lead creation.
+    }
+  }
+
   return enrichSingleLead(lead);
 }
 
@@ -342,6 +362,8 @@ export async function updateLead(actor, leadId, payload) {
   if (lead.isArchived) {
     throw new AppError(422, 'LEAD_ARCHIVED', 'Archived leads cannot be modified.');
   }
+
+  const previousAssignedTo = String(lead.assignedTo);
 
   if (payload.assignedTo !== undefined && String(payload.assignedTo) !== String(lead.assignedTo)) {
     assertLeadAccess(actor, lead, { action: 'reassign' });
@@ -417,6 +439,25 @@ export async function updateLead(actor, leadId, payload) {
   }
 
   await lead.save();
+
+  if (
+    String(lead.assignedTo) !== previousAssignedTo &&
+    String(lead.assignedTo) !== String(actor.id)
+  ) {
+    try {
+      await createAndDeliverNotification({
+        recipient: lead.assignedTo,
+        type: NOTIFICATION_TYPES.LEAD_ASSIGNED,
+        title: `Lead assigned: ${lead.title}`,
+        message: `${actor.name || 'A manager'} reassigned lead "${lead.title}" to you.`,
+        entityType: NOTIFICATION_ENTITY_TYPES.LEAD,
+        entityId: lead._id,
+      });
+    } catch {
+      // Notification delivery failure must not roll back committed lead update.
+    }
+  }
+
   return enrichSingleLead(lead);
 }
 
@@ -449,6 +490,7 @@ export async function transitionLeadStatus(actor, leadId, { status, lostReason }
     );
   }
 
+  const previousStatus = existing.status;
   const updatedLead = await runInTransaction(async (session) => {
     const lead = await Lead.findById(leadId).session(session);
     if (!lead) {
@@ -488,6 +530,21 @@ export async function transitionLeadStatus(actor, leadId, { status, lostReason }
 
     return lead;
   });
+
+  if (String(updatedLead.assignedTo) !== String(actor.id)) {
+    try {
+      await createAndDeliverNotification({
+        recipient: updatedLead.assignedTo,
+        type: NOTIFICATION_TYPES.LEAD_STATUS_CHANGED,
+        title: `Lead status updated: ${updatedLead.title}`,
+        message: `Lead "${updatedLead.title}" moved from ${previousStatus} to ${updatedLead.status}.`,
+        entityType: NOTIFICATION_ENTITY_TYPES.LEAD,
+        entityId: updatedLead._id,
+      });
+    } catch {
+      // Post-commit notification failure must not affect the committed status transition.
+    }
+  }
 
   return enrichSingleLead(updatedLead);
 }
@@ -550,6 +607,7 @@ export async function linkLeadCompany(actor, leadId, { company: companyId, conta
     }
   }
 
+  const previousStatus = existing.status;
   const updatedLead = await runInTransaction(async (session) => {
     const lead = await Lead.findById(leadId).session(session);
     if (!lead) {
@@ -563,6 +621,21 @@ export async function linkLeadCompany(actor, leadId, { company: companyId, conta
     await lead.save({ session });
     return lead;
   });
+
+  if (String(updatedLead.assignedTo) !== String(actor.id)) {
+    try {
+      await createAndDeliverNotification({
+        recipient: updatedLead.assignedTo,
+        type: NOTIFICATION_TYPES.LEAD_STATUS_CHANGED,
+        title: `Lead status updated: ${updatedLead.title}`,
+        message: `Lead "${updatedLead.title}" moved from ${previousStatus} to ${updatedLead.status}.`,
+        entityType: NOTIFICATION_ENTITY_TYPES.LEAD,
+        entityId: updatedLead._id,
+      });
+    } catch {
+      // Post-commit notification failure must not affect the committed status transition.
+    }
+  }
 
   return enrichSingleLead(updatedLead);
 }
@@ -597,6 +670,7 @@ export async function attributeLeadCampaign(actor, leadId, { campaign: campaignI
     }
   }
 
+  const previousStatus = existing.status;
   const updatedLead = await runInTransaction(async (session) => {
     const lead = await Lead.findById(leadId).session(session);
     if (!lead) {
@@ -634,6 +708,21 @@ export async function attributeLeadCampaign(actor, leadId, { campaign: campaignI
 
     return lead;
   });
+
+  if (String(updatedLead.assignedTo) !== String(actor.id)) {
+    try {
+      await createAndDeliverNotification({
+        recipient: updatedLead.assignedTo,
+        type: NOTIFICATION_TYPES.LEAD_STATUS_CHANGED,
+        title: `Lead status updated: ${updatedLead.title}`,
+        message: `Lead "${updatedLead.title}" moved from ${previousStatus} to ${updatedLead.status}.`,
+        entityType: NOTIFICATION_ENTITY_TYPES.LEAD,
+        entityId: updatedLead._id,
+      });
+    } catch {
+      // Post-commit notification failure must not affect the committed status transition.
+    }
+  }
 
   return enrichSingleLead(updatedLead);
 }

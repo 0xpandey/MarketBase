@@ -3,6 +3,8 @@ import { initEnv } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import { createApp } from './app.js';
+import { initSocketServer, setSocketIoInstance } from './socket/socketServer.js';
+import { createTaskDueScheduler } from './jobs/taskDueScheduler.js';
 
 const env = initEnv();
 const logger = createLogger({ level: env.logLevel, nodeEnv: env.nodeEnv });
@@ -12,10 +14,17 @@ async function startServer() {
 
   const app = createApp({ config: env, logger });
   const server = http.createServer(app);
+  const io =
+    env.jwtAccessSecret && env.csrfSecret
+      ? initSocketServer(server, { config: env, logger })
+      : null;
+  const taskDueScheduler = createTaskDueScheduler({ logger });
 
   await new Promise((resolve) => {
     server.listen(env.port, resolve);
   });
+
+  taskDueScheduler.start();
 
   logger.info(
     {
@@ -35,6 +44,12 @@ async function startServer() {
     isShuttingDown = true;
 
     logger.info({ signal }, 'Graceful shutdown initiated');
+    taskDueScheduler.stop();
+
+    if (io) {
+      io.close();
+      setSocketIoInstance(null);
+    }
 
     server.close(async (closeErr) => {
       if (closeErr) {

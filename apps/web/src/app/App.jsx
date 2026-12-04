@@ -11,6 +11,7 @@ import { CompanyDetailPage } from '../features/companies/CompanyDetailPage.jsx';
 import { ContactsPage } from '../features/contacts/ContactsPage.jsx';
 import { LeadDetailPage } from '../features/leads/LeadDetailPage.jsx';
 import { LeadsPage } from '../features/leads/LeadsPage.jsx';
+import { NotificationProvider } from '../features/notifications/NotificationContext.jsx';
 import { AppLayout } from '../layouts/AppLayout.jsx';
 import { NotFoundPage } from './NotFoundPage.jsx';
 import { ShellDashboardPage } from './ShellDashboardPage.jsx';
@@ -21,11 +22,23 @@ const AnalyticsPage = lazy(() =>
   }))
 );
 
-function AnalyticsRouteFallback() {
+const TasksPage = lazy(() =>
+  import('../features/tasks/TasksPage.jsx').then((module) => ({
+    default: module.TasksPage,
+  }))
+);
+
+const NotificationsPage = lazy(() =>
+  import('../features/notifications/NotificationsPage.jsx').then((module) => ({
+    default: module.NotificationsPage,
+  }))
+);
+
+function RouteSkeletonFallback({ label = 'Loading view' }) {
   return (
     <div
       role="status"
-      aria-label="Loading analytics dashboard"
+      aria-label={label}
       className="bg-surface border border-hairline rounded-card p-6 space-y-4 animate-pulse"
     >
       <div className="h-5 w-56 bg-subtle rounded" />
@@ -60,8 +73,24 @@ export function AppRoutes() {
           <Route
             path="/analytics"
             element={
-              <Suspense fallback={<AnalyticsRouteFallback />}>
+              <Suspense fallback={<RouteSkeletonFallback label="Loading analytics dashboard" />}>
                 <AnalyticsPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/tasks"
+            element={
+              <Suspense fallback={<RouteSkeletonFallback label="Loading tasks queue" />}>
+                <TasksPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/notifications"
+            element={
+              <Suspense fallback={<RouteSkeletonFallback label="Loading notifications" />}>
+                <NotificationsPage />
               </Suspense>
             }
           />
@@ -80,7 +109,9 @@ export function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <AuthProvider>
-          <AppRoutes />
+          <NotificationProvider>
+            <AppRoutes />
+          </NotificationProvider>
         </AuthProvider>
       </BrowserRouter>
     </ErrorBoundary>

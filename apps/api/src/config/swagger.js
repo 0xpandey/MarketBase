@@ -723,6 +723,167 @@ export const openApiSpec = {
         },
       },
     },
+    '/tasks': {
+      get: {
+        tags: ['Tasks'],
+        summary: 'List RBAC-scoped follow-up tasks',
+        operationId: 'listTasks',
+        parameters: [
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } },
+          { name: 'priority', in: 'query', schema: { type: 'string', enum: ['low', 'medium', 'high'] } },
+          { name: 'assignedTo', in: 'query', schema: { type: 'string' } },
+          { name: 'company', in: 'query', schema: { type: 'string' } },
+          { name: 'lead', in: 'query', schema: { type: 'string' } },
+          { name: 'overdue', in: 'query', schema: { type: 'boolean' } },
+          { name: 'dueSoon', in: 'query', schema: { type: 'boolean' } },
+          { name: 'search', in: 'query', schema: { type: 'string' } },
+          { name: 'sort', in: 'query', schema: { type: 'string', enum: ['dueDate', '-dueDate', 'createdAt', '-createdAt', 'updatedAt', '-updatedAt'] } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: {
+          200: { description: 'Paginated list of tasks with dynamic isOverdue and isDueSoon flags' },
+          400: { description: 'Invalid query parameters' },
+          401: { description: 'Unauthorized' },
+          403: { description: 'Forbidden' },
+        },
+      },
+      post: {
+        tags: ['Tasks'],
+        summary: 'Create a follow-up task (CSRF protected)',
+        operationId: 'createTask',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/TaskInput' },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Task created' },
+          400: { description: 'Validation error' },
+          401: { description: 'Unauthorized' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Company or Lead not found' },
+        },
+      },
+    },
+    '/tasks/{id}': {
+      get: {
+        tags: ['Tasks'],
+        summary: 'Get an authorized task by ID',
+        operationId: 'getTaskById',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Task details' },
+          400: { description: 'Invalid ObjectId' },
+          401: { description: 'Unauthorized' },
+          404: { description: 'Task not found' },
+        },
+      },
+      patch: {
+        tags: ['Tasks'],
+        summary: 'Update an authorized task (CSRF protected)',
+        operationId: 'updateTask',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/TaskUpdateInput' },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Task updated' },
+          400: { description: 'Validation error' },
+          401: { description: 'Unauthorized' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Task not found' },
+        },
+      },
+      delete: {
+        tags: ['Tasks'],
+        summary: 'Archive/delete an authorized task (CSRF protected)',
+        operationId: 'deleteTask',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          204: { description: 'Task deleted' },
+          400: { description: 'Invalid ObjectId' },
+          401: { description: 'Unauthorized' },
+          403: { description: 'Forbidden' },
+          404: { description: 'Task not found' },
+        },
+      },
+    },
+    '/tasks/{id}/complete': {
+      patch: {
+        tags: ['Tasks'],
+        summary: 'Mark an authorized task as completed (CSRF protected)',
+        operationId: 'completeTask',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Task completed' },
+          400: { description: 'Invalid ObjectId' },
+          401: { description: 'Unauthorized' },
+          404: { description: 'Task not found' },
+        },
+      },
+    },
+    '/notifications': {
+      get: {
+        tags: ['Notifications'],
+        summary: 'List authenticated user notifications',
+        operationId: 'listNotifications',
+        parameters: [
+          { name: 'unreadOnly', in: 'query', schema: { type: 'boolean', default: false } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: {
+          200: { description: 'Paginated notifications with unreadCount meta' },
+          400: { description: 'Invalid query parameters' },
+          401: { description: 'Unauthorized' },
+        },
+      },
+    },
+    '/notifications/unread-count': {
+      get: {
+        tags: ['Notifications'],
+        summary: 'Get unread notification count for authenticated user',
+        operationId: 'getUnreadNotificationCount',
+        responses: {
+          200: { description: 'Unread count' },
+          401: { description: 'Unauthorized' },
+        },
+      },
+    },
+    '/notifications/read-all': {
+      patch: {
+        tags: ['Notifications'],
+        summary: 'Mark all unread notifications as read (CSRF protected)',
+        operationId: 'markAllNotificationsAsRead',
+        responses: {
+          200: { description: 'Updated count' },
+          401: { description: 'Unauthorized' },
+        },
+      },
+    },
+    '/notifications/{id}/read': {
+      patch: {
+        tags: ['Notifications'],
+        summary: 'Mark a notification as read (CSRF protected)',
+        operationId: 'markNotificationAsRead',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Updated notification' },
+          400: { description: 'Invalid ObjectId' },
+          401: { description: 'Unauthorized' },
+          404: { description: 'Notification not found' },
+        },
+      },
+    },
   },
   components: {
     schemas: {
@@ -806,6 +967,32 @@ export const openApiSpec = {
           targetLeadCount: { type: 'integer', minimum: 1, nullable: true },
           startDate: { type: 'string', format: 'date-time', nullable: true },
           endDate: { type: 'string', format: 'date-time', nullable: true },
+        },
+      },
+      TaskInput: {
+        type: 'object',
+        required: ['title', 'dueDate'],
+        properties: {
+          title: { type: 'string', maxLength: 160 },
+          description: { type: 'string', maxLength: 1000 },
+          company: { type: 'string', nullable: true },
+          lead: { type: 'string', nullable: true },
+          assignedTo: { type: 'string' },
+          dueDate: { type: 'string', format: 'date-time' },
+          priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+        },
+      },
+      TaskUpdateInput: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', maxLength: 160 },
+          description: { type: 'string', maxLength: 1000 },
+          company: { type: 'string', nullable: true },
+          lead: { type: 'string', nullable: true },
+          assignedTo: { type: 'string' },
+          dueDate: { type: 'string', format: 'date-time' },
+          priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+          status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
         },
       },
       ErrorResponse: {

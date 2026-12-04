@@ -42,6 +42,11 @@ describe('permissions matrix (unit)', () => {
     expect(hasPermission(USER_ROLES.MARKETING_MANAGER, PERMISSIONS.COMPANIES_READ)).toBe(true);
     expect(hasPermission(USER_ROLES.MARKETING_MANAGER, PERMISSIONS.COMPANIES_CREATE)).toBe(false);
     expect(hasPermission(USER_ROLES.MARKETING_MANAGER, PERMISSIONS.LEADS_UPDATE_STATUS)).toBe(false);
+    expect(hasPermission(USER_ROLES.MARKETING_MANAGER, PERMISSIONS.TASKS_READ)).toBe(false);
+    expect(hasPermission(USER_ROLES.MARKETING_MANAGER, PERMISSIONS.TASKS_CREATE)).toBe(false);
+    expect(hasPermission(USER_ROLES.MARKETING_MANAGER, PERMISSIONS.TASKS_UPDATE)).toBe(false);
+    expect(hasPermission(USER_ROLES.MARKETING_MANAGER, PERMISSIONS.TASKS_DELETE)).toBe(false);
+    expect(hasPermission(USER_ROLES.MARKETING_MANAGER, PERMISSIONS.NOTIFICATIONS_READ_OWN)).toBe(true);
 
     expect(hasPermission('superadmin', PERMISSIONS.USERS_MANAGE)).toBe(false);
     expect(hasPermission(USER_ROLES.ADMIN, 'unknown:perm')).toBe(false);
@@ -124,6 +129,16 @@ describe('server-side query scoping & resource ownership policy (unit)', () => {
 
     const taskFilter = buildTaskScopeFilter(makeActor(USER_ROLES.SALES_REP, repId));
     expect(taskFilter.$or).toHaveLength(2);
+    expect(() => buildTaskScopeFilter(makeActor(USER_ROLES.MARKETING_MANAGER, mktId))).toThrow(
+      /Access denied/
+    );
+    expect(() =>
+      assertTaskAccess(makeActor(USER_ROLES.MARKETING_MANAGER, mktId), {
+        _id: new mongoose.Types.ObjectId(),
+        assignedTo: mktId,
+        createdBy: mktId,
+      })
+    ).toThrow(/Access denied/);
 
     expect(
       String(buildNotificationScopeFilter(makeActor(USER_ROLES.ADMIN, repId)).recipient)

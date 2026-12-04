@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext.jsx';
+import { useNotifications } from '../features/notifications/NotificationContext.jsx';
 import {
   SYSTEM_NAV_ITEMS,
   WORKSPACE_NAV_ITEMS,
@@ -8,7 +9,7 @@ import {
   getRoleLabel,
 } from '../features/auth/roles.js';
 
-function SidebarNav({ user, onNavigate }) {
+function SidebarNav({ user, unreadCount, onNavigate }) {
   const visibleWorkspaceLinks = WORKSPACE_NAV_ITEMS.filter((item) =>
     canAccessRoles(user?.role, item.allowedRoles)
   );
@@ -56,8 +57,14 @@ function SidebarNav({ user, onNavigate }) {
                   }
                 >
                   <span>{item.label}</span>
-                  {item.planned && (
-                    <span className="text-[11px] font-normal text-ink-muted">Planned</span>
+                  {item.to === '/notifications' && unreadCount > 0 ? (
+                    <span className="px-1.5 py-0.5 rounded-control bg-brand-primary text-white text-[11px] font-semibold tabular-nums">
+                      {unreadCount}
+                    </span>
+                  ) : (
+                    item.planned && (
+                      <span className="text-[11px] font-normal text-ink-muted">Planned</span>
+                    )
                   )}
                 </NavLink>
               </li>
@@ -85,8 +92,14 @@ function SidebarNav({ user, onNavigate }) {
                   }
                 >
                   <span>{item.label}</span>
-                  {item.planned && (
-                    <span className="text-[11px] font-normal text-ink-muted">Planned</span>
+                  {item.to === '/notifications' && unreadCount > 0 ? (
+                    <span className="px-1.5 py-0.5 rounded-control bg-brand-primary text-white text-[11px] font-semibold tabular-nums">
+                      {unreadCount}
+                    </span>
+                  ) : (
+                    item.planned && (
+                      <span className="text-[11px] font-normal text-ink-muted">Planned</span>
+                    )
                   )}
                 </NavLink>
               </li>
@@ -110,6 +123,7 @@ export function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const { user, logout } = useAuth();
+  const { unreadCount } = useNotifications();
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -125,7 +139,7 @@ export function AppLayout() {
       {/* Desktop fixed sidebar */}
       <aside className="hidden lg:block w-[232px] shrink-0">
         <div className="sticky top-0 h-screen">
-          <SidebarNav user={user} />
+          <SidebarNav user={user} unreadCount={unreadCount} />
         </div>
       </aside>
 
@@ -138,7 +152,11 @@ export function AppLayout() {
             onClick={() => setMobileMenuOpen(false)}
           />
           <aside className="relative z-50 w-[232px] h-full shadow-popover">
-            <SidebarNav user={user} onNavigate={() => setMobileMenuOpen(false)} />
+            <SidebarNav
+              user={user}
+              unreadCount={unreadCount}
+              onNavigate={() => setMobileMenuOpen(false)}
+            />
           </aside>
         </div>
       )}
@@ -169,6 +187,34 @@ export function AppLayout() {
           </div>
 
           <div className="flex items-center gap-3">
+            <Link
+              to="/notifications"
+              aria-label={`Notifications (${unreadCount} unread)`}
+              className="relative inline-flex items-center justify-center h-8 px-2.5 gap-1.5 rounded-control border border-hairline bg-surface text-[12.5px] font-medium text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+            >
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                />
+              </svg>
+              {unreadCount > 0 && (
+                <span
+                  data-testid="header-unread-badge"
+                  className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-brand-primary text-white text-[11px] font-semibold tabular-nums"
+                >
+                  {unreadCount}
+                </span>
+              )}
+            </Link>
             <span className="hidden sm:inline-flex px-2.5 py-1 rounded-control border border-hairline bg-subtle text-[12px] font-medium text-ink-secondary">
               {getRoleLabel(user?.role)}
             </span>

@@ -14,6 +14,12 @@ export const ROLE_LABELS = Object.freeze({
   [USER_ROLES.MARKETING_MANAGER]: 'Marketing Manager',
 });
 
+export const SALES_TASK_ROLES = Object.freeze([
+  USER_ROLES.ADMIN,
+  USER_ROLES.SALES_MANAGER,
+  USER_ROLES.SALES_REP,
+]);
+
 export const WORKSPACE_NAV_ITEMS = Object.freeze([
   { to: '/dashboard', label: 'Dashboard', allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/companies', label: 'Companies', allowedRoles: ALL_ACTIVE_ROLES },
@@ -21,11 +27,11 @@ export const WORKSPACE_NAV_ITEMS = Object.freeze([
   { to: '/leads', label: 'Leads', allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/campaigns', label: 'Campaigns', allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/analytics', label: 'Analytics', allowedRoles: ALL_ACTIVE_ROLES },
-  { to: '/tasks', label: 'Tasks', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
+  { to: '/tasks', label: 'Tasks', allowedRoles: SALES_TASK_ROLES },
 ]);
 
 export const SYSTEM_NAV_ITEMS = Object.freeze([
-  { to: '/notifications', label: 'Notifications', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
+  { to: '/notifications', label: 'Notifications', allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/settings', label: 'Settings', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
   {
     to: '/admin/users',

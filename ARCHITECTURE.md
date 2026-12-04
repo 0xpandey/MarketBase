@@ -403,7 +403,7 @@ erDiagram
 | `Intent`: Manual Recalculate | All | All | Denied | Denied |
 | `Campaigns` & `CampaignAccounts`: CRUD / Enroll | All | Read-only | Read-only | Full |
 | `Analytics`: Overview & Charts | Global | Global | Personal (`owner`/`assignedTo`) | Campaign & Account |
-| `Tasks`: CRUD | All | All | Own assigned/created | Own assigned/created |
+| `Tasks`: CRUD | All | All | Own assigned/created | Denied |
 | `Notifications`: Read / Mark Read | Own | Own | Own | Own |
 | `AI Assistant`: Query | Full (RBAC-scoped) | Full (RBAC-scoped) | Scoped to own data | Scoped to accounts/campaigns |
 
@@ -469,12 +469,15 @@ erDiagram
 | `GET /api/v1/analytics/intent` | Authenticated | RBAC-scoped (`analytics:read`) | Query: `range, startDate?, endDate?` | `200` Intent tiers, buckets, top accounts, activity pts | `400`, `401` |
 | `GET /api/v1/analytics/campaigns` | Authenticated | RBAC-scoped (`analytics:read`) | Query: `range, startDate?, endDate?` | `200` Campaign lifecycle, targets, attributed/converted leads | `400`, `401` |
 | `GET /api/v1/analytics/activities` | Authenticated | RBAC-scoped (`analytics:read`) | Query: `range, startDate?, endDate?, eventType?, page, limit` | `200` Paginated activity feed | `400`, `401` |
-| `GET /api/v1/tasks` | Authenticated | RBAC-scoped | `status, assignedTo, overdue, page, limit` | `200` Paginated | `400`, `401` |
-| `POST /api/v1/tasks` | Authenticated | Any active role + CSRF | `{ title, assignedTo, dueDate, company?, lead? }` | `201` Task | `400`, `403`, `404` |
+| `GET /api/v1/tasks` | Authenticated | RBAC-scoped (`tasks:read`) | `status, priority, assignedTo, company, lead, overdue, dueSoon, search, sort, page, limit` | `200` Paginated | `400`, `401`, `403` |
+| `POST /api/v1/tasks` | Authenticated | Any active role + CSRF | `{ title, assignedTo?, dueDate, priority?, description?, company?, lead? }` | `201` Task | `400`, `403`, `404` |
+| `GET /api/v1/tasks/:id` | Authenticated | Admin, Sales Mgr, Assignee/Creator | ObjectId | `200` Task | `400`, `401`, `404` |
 | `PATCH /api/v1/tasks/:id` | Authenticated | Admin, Sales Mgr, Assignee/Creator + CSRF | ObjectId, partial fields | `200` Task | `400`, `403`, `404` |
+| `PATCH /api/v1/tasks/:id/complete` | Authenticated | Admin, Sales Mgr, Assignee/Creator + CSRF | ObjectId | `200` Task | `400`, `401`, `404` |
 | `DELETE /api/v1/tasks/:id` | Authenticated | Admin, Sales Mgr, Creator + CSRF | ObjectId | `204` | `400`, `403`, `404` |
-| `GET /api/v1/notifications` | Authenticated | Self (`recipient`) | `unreadOnly, page, limit` | `200` Paginated | `400`, `401` |
-| `PATCH /api/v1/notifications/:id/read` | Authenticated | Recipient only + CSRF | ObjectId | `200` Notification | `400`, `403`, `404` |
+| `GET /api/v1/notifications` | Authenticated | Self (`recipient`) | `unreadOnly, page, limit` | `200` Paginated + `unreadCount` | `400`, `401` |
+| `GET /api/v1/notifications/unread-count` | Authenticated | Self (`recipient`) | None | `200` `{ count }` | `401` |
+| `PATCH /api/v1/notifications/:id/read` | Authenticated | Recipient only + CSRF | ObjectId | `200` Notification | `400`, `401`, `404` |
 | `PATCH /api/v1/notifications/read-all` | Authenticated | Self + CSRF | None | `200` `{ modifiedCount }` | `401` |
 | `POST /api/v1/ai/query` | Authenticated | RBAC + CSRF + Rate Limit | `{ question }` (`<= 500` chars) | `200` `{ answer, citations, provider }` | `400`, `429`, `503` |
 
@@ -608,10 +611,17 @@ All analytics are computed via MongoDB Aggregation Pipelines on `Companies`, `Co
 - **Single-Process Limitation & Future Scaling**: In-process scheduling assumes `1` API instance (valid for local/MVP). If horizontally scaled to multiple API instances later, move the scheduler to a single dedicated worker process or acquire a MongoDB lease lock before running.
 
 ### 13.2 Post-Commit Socket.IO Delivery & Authorization
-- **Rule**: Every `Notification` is committed to MongoDB **before** `io.to('user:' + recipientId).emit('notification:new', ...)` is called.
+- **Rule**: Every `Notification` is committed to MongoDB **before** `io.to('user:' + recipientId).emit('notification:new', ...)` is called. Socket.IO delivery failures are caught and logged without rolling back persisted writes.
+- **Mount Path & Cookie Auth**: Socket.IO is attached to the Express HTTP server at `path: '/api/v1/socket.io'` so browsers automatically include the `HttpOnly` `mp_access_token` cookie (`Path: '/api/v1'`) on the WebSocket handshake.
 - **Authentication & Room Authorization**:
   - Socket.IO `io.use(...)` parses and verifies the `mp_access_token` `HttpOnly` cookie on the WebSocket handshake, normalizes `iat` vs. `passwordChangedAt` seconds, and verifies `user.isActive === true`. Unauthenticated or inactive sockets are rejected.
-  - **Strict Recipient-Only Rooms**: Authenticated sockets join **only** their personal authorized room `user:${userId}`. Sensitive company, lead, or task notifications are **never** broadcast to broad `role:*` rooms. When an event notifies multiple authorized users (e.g., high-intent alert to the account owner and Sales Managers), the backend resolves the authorized `recipientId` list, persists a `Notification` document for each recipient, and emits exclusively to each `user:${recipientId}` room. Clients cannot subscribe to or join arbitrary rooms.
+  - **Strict Recipient-Only Rooms**: Authenticated sockets join **only** their personal authorized room `user:${userId}`. Sensitive company, lead, or task notifications are **never** broadcast to broad `role:*` rooms. Arbitrary client room-join events (`join`, `subscribe`, `room:join`) are rejected with `FORBIDDEN`.
+- **Event Contract**:
+  - `notification:new`: `{ id, type, title, message, entityType, entityId, createdAt }`
+  - `notification:unread_count`: `{ count }`
+- **Implemented vs. Deferred Triggers (Part 13)**:
+  - Implemented: `task_due_soon` (via `taskDueScheduler.js`), `lead_assigned` (on Lead creation/reassignment to another user), and `lead_status_changed` (post-commit on Lead stage transition by another user).
+  - Deferred: `high_intent_company` and `campaign_target_reached` (deferred until dedicated recipient-resolution and threshold-event boundaries are finalized).
 
 ---
 

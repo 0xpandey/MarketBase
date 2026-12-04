@@ -93,7 +93,7 @@ export function buildTaskScopeFilter(user) {
     return {};
   }
 
-  if (user.role === USER_ROLES.SALES_REP || user.role === USER_ROLES.MARKETING_MANAGER) {
+  if (user.role === USER_ROLES.SALES_REP) {
     const uid = toObjectId(user.id);
     return { $or: [{ assignedTo: uid }, { createdBy: uid }] };
   }
@@ -314,7 +314,7 @@ export function assertTaskAccess(
     return;
   }
 
-  if (user.role === USER_ROLES.SALES_REP || user.role === USER_ROLES.MARKETING_MANAGER) {
+  if (user.role === USER_ROLES.SALES_REP) {
     const isCreator = String(taskDoc.createdBy) === String(user.id);
     const isAssignee = String(taskDoc.assignedTo) === String(user.id);
 
