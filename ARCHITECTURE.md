@@ -464,8 +464,11 @@ erDiagram
 | `GET /api/v1/campaigns/:id` | Authenticated | Any active role | ObjectId | `200` Campaign + computed metrics | `400`, `404` |
 | `PATCH /api/v1/campaigns/:id` | Authenticated | Admin, Marketing Mgr + CSRF | ObjectId, partial fields | `200` Campaign | `400`, `403`, `404` |
 | `POST /api/v1/campaigns/:id/accounts` | Authenticated | Admin, Marketing Mgr + CSRF | ObjectId, `{ companyIds[] }` or `{ applyCriteria: true }` | `200` Enrolled summary | `400`, `403`, `404` |
-| `GET /api/v1/analytics/overview` | Authenticated | RBAC-scoped | None | `200` KPI summary | `401` |
-| `GET /api/v1/analytics/charts` | Authenticated | RBAC-scoped | Query: `range` | `200` 6 chart series | `400`, `401` |
+| `GET /api/v1/analytics/overview` | Authenticated | RBAC-scoped (`analytics:read`) | Query: `range, startDate?, endDate?` | `200` KPI summary | `400`, `401` |
+| `GET /api/v1/analytics/leads` | Authenticated | RBAC-scoped (`analytics:read`) | Query: `range, startDate?, endDate?` | `200` Lead pipeline & cohort conversion | `400`, `401` |
+| `GET /api/v1/analytics/intent` | Authenticated | RBAC-scoped (`analytics:read`) | Query: `range, startDate?, endDate?` | `200` Intent tiers, buckets, top accounts, activity pts | `400`, `401` |
+| `GET /api/v1/analytics/campaigns` | Authenticated | RBAC-scoped (`analytics:read`) | Query: `range, startDate?, endDate?` | `200` Campaign lifecycle, targets, attributed/converted leads | `400`, `401` |
+| `GET /api/v1/analytics/activities` | Authenticated | RBAC-scoped (`analytics:read`) | Query: `range, startDate?, endDate?, eventType?, page, limit` | `200` Paginated activity feed | `400`, `401` |
 | `GET /api/v1/tasks` | Authenticated | RBAC-scoped | `status, assignedTo, overdue, page, limit` | `200` Paginated | `400`, `401` |
 | `POST /api/v1/tasks` | Authenticated | Any active role + CSRF | `{ title, assignedTo, dueDate, company?, lead? }` | `201` Task | `400`, `403`, `404` |
 | `PATCH /api/v1/tasks/:id` | Authenticated | Admin, Sales Mgr, Assignee/Creator + CSRF | ObjectId, partial fields | `200` Task | `400`, `403`, `404` |
@@ -718,6 +721,31 @@ None — all Part 02 architecture decisions (**P1–P6** and the cross-tab refre
 11. **Task 13 — Tasks, Scheduler & Socket.IO Notifications**: In-process due-soon scheduler (`deduplicationKey`), post-commit Socket.IO.
 12. **Task 14 — Optional AI Account Intelligence**: Provider adapter, 5 RBAC-scoped tools, AI drawer/view.
 13. **Task 15 — Security Hardening, Full Test Suite & Final Docs**: Rate limits, NoSQL/CSRF tests, Postman collection, `README.md` finalization.
+
+### 21.1 Analytics Metric Definitions & Date Semantics (Part 12)
+
+All Analytics endpoints (`GET /api/v1/analytics/{overview,leads,intent,campaigns,activities}`) enforce UTC date boundaries (`7d`, `30d`, `90d`, `this_year`, `custom` capped at `366` days), exclude archived `Company` and `Lead` records (`isArchived: false`), and apply `buildCompanyScopeFilter` / `buildLeadScopeFilter` server-side:
+- **Admin & Sales Manager**: Global non-archived Companies, Leads, Activities, and Campaigns.
+- **Sales Representative**: Companies where `Company.owner === user.id`, Leads where `Lead.assignedTo === user.id`, Activities & CampaignAccount enrollments belonging to owned Companies, and Campaign-attributed Leads assigned to self.
+- **Marketing Manager**: All non-archived Companies and Activities, Campaigns, and **only campaign-attributed Leads** (`Lead.campaign !== null`). Unattributed sales Leads (`campaign: null`) are excluded by `buildLeadScopeFilter`.
+
+| Metric / Chart | Data Source | Calculation Formula | Date Field | Archived Included | RBAC Scope | Known Limitations |
+|---|---|---|---|---|---|---|
+| **Total Leads** (KPI) | `Leads` | Count of `Lead` docs | None (snapshot) | No | `buildLeadScopeFilter` | Snapshot count; Marketing Mgr sees attributed leads only |
+| **New Leads** (KPI) | `Leads` | Count of `Lead` docs in `[startDate, endDate]`; delta omitted if `previous === 0` or `this_year` | `Lead.createdAt` (UTC) | No | `buildLeadScopeFilter` | Delta omitted for `this_year` (YTD) or zero baseline |
+| **Total Companies** (KPI) | `Companies` | Count of `Company` docs | None (snapshot) | No | `buildCompanyScopeFilter` | Snapshot count |
+| **High-Intent Companies** (KPI) | `Companies` | Count where `intentLevel === 'high'` (`intentScore >= 70`) | None (snapshot) | No | `buildCompanyScopeFilter` | Uses all-time stored `Company.intentLevel` |
+| **Active Campaigns** (KPI) | `Campaigns` | Count where `status === 'active'` | None (snapshot) | No (`status !== 'archived'`) | Global (`campaigns:read`) | Platform-wide active campaign count |
+| **Converted Leads** (KPI) | `Leads` | Count where `status === 'converted'` in `[startDate, endDate]` | `Lead.convertedAt` (UTC) | No | `buildLeadScopeFilter` | Delta omitted for `this_year` or zero baseline |
+| **Lead Pipeline by Status** | `Leads` | Group by `status` across 7 canonical stages | None (snapshot) | No | `buildLeadScopeFilter` | Current stage distribution |
+| **Lead Distribution by Source** | `Leads` | Group by `source` (`erp_enquiry`, `campaign`, `manual`, `outbound`) | `Lead.createdAt` (UTC) | No | `buildLeadScopeFilter` | Preserves Option B (`source` unchanged on attribution) |
+| **Lead Creation Trend** | `Leads` | Bucket by UTC day (`<=60d`) or month (`>60d`); `totalCreated` vs `convertedCount` | `Lead.createdAt` (UTC) | No | `buildLeadScopeFilter` | Cohort conversion within created bucket |
+| **Cohort Conversion Rate** | `Leads` | `(Converted Leads created in range / All Leads created in range) * 100` (`null` if 0) | `Lead.createdAt` (UTC) | No | `buildLeadScopeFilter` | Numerator is strict subset of denominator |
+| **Intent Tier & Score Distribution** | `Companies` | Group by `intentLevel` (`low`/`medium`/`high`) & 20-pt `intentScore` buckets; `avg(intentScore)` | None (snapshot) | No | `buildCompanyScopeFilter` | Uses stored `IntentService` scores (no duplicate formula) |
+| **Top High-Intent Companies** | `Companies` | Top 10 sorted by `intentScore DESC, lastActivityAt DESC` | None (snapshot) | No | `buildCompanyScopeFilter` | Limited to top 10 |
+| **Activity Intent Contribution** | `Activities` + `Companies` | Group by `eventType` (`count`, `sum(pointsAwarded)`) | `Activity.occurredAt` (UTC) | No (via `Company`) | `buildCompanyScopeFilter` | Excludes activities for archived companies |
+| **Campaign Funnel Comparison** | `Campaigns`, `CampaignAccounts`, `Leads` | Per-campaign `targetedCompanies` (`enrollmentStatus !== 'excluded'`, snapshot), `attributedLeads` (`createdAt` in range), `convertedAttributedLeads` (`createdAt` in range) | `Lead.createdAt` (UTC); `CampaignAccounts` is snapshot | No (`Campaign.status !== 'archived'`, `Company.isArchived: false`) | `buildCompanyScopeFilter` + `buildLeadScopeFilter` | No ROI/revenue/spend metrics; campaign-level `Activity` attribution omitted (no `Activity.campaign` FK per P6) |
+| **Recent Prospect Activity** | `Activities` + `Companies` | Paginated list sorted by `occurredAt DESC, _id DESC` | `Activity.occurredAt` (UTC) | No (via `Company`) | `buildCompanyScopeFilter` | Max `limit=50` per page |
 
 ---
 

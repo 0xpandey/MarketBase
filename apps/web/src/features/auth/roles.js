@@ -20,7 +20,7 @@ export const WORKSPACE_NAV_ITEMS = Object.freeze([
   { to: '/contacts', label: 'Contacts', allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/leads', label: 'Leads', allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/campaigns', label: 'Campaigns', allowedRoles: ALL_ACTIVE_ROLES },
-  { to: '/analytics', label: 'Analytics', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
+  { to: '/analytics', label: 'Analytics', allowedRoles: ALL_ACTIVE_ROLES },
   { to: '/tasks', label: 'Tasks', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
 ]);
 

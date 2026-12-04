@@ -44,6 +44,10 @@ export const openApiSpec = {
       name: 'Campaigns',
       description: 'ABM campaign lifecycle, company targeting, manual attribution, and performance metrics',
     },
+    {
+      name: 'Analytics',
+      description: 'RBAC-scoped business intelligence aggregations, KPIs, intent, campaign, and activity analytics',
+    },
   ],
   paths: {
     '/health': {
@@ -628,6 +632,94 @@ export const openApiSpec = {
           400: { description: 'Invalid ObjectId' },
           403: { description: 'Forbidden (Admin and Sales Manager only)' },
           404: { description: 'Company not found' },
+        },
+      },
+    },
+    '/analytics/overview': {
+      get: {
+        tags: ['Analytics'],
+        summary: 'Get RBAC-scoped overview KPIs with optional previous-period comparisons',
+        operationId: 'getAnalyticsOverview',
+        parameters: [
+          { name: 'range', in: 'query', schema: { type: 'string', enum: ['7d', '30d', '90d', 'this_year', 'custom'], default: '30d' } },
+          { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } },
+        ],
+        responses: {
+          200: { description: 'Overview KPI summary and date-range metadata' },
+          400: { description: 'Invalid date range or unexpected query parameter' },
+          401: { description: 'Unauthorized' },
+        },
+      },
+    },
+    '/analytics/leads': {
+      get: {
+        tags: ['Analytics'],
+        summary: 'Get RBAC-scoped lead pipeline status, source, creation trend, and cohort conversion rate',
+        operationId: 'getAnalyticsLeads',
+        parameters: [
+          { name: 'range', in: 'query', schema: { type: 'string', enum: ['7d', '30d', '90d', 'this_year', 'custom'], default: '30d' } },
+          { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } },
+        ],
+        responses: {
+          200: { description: 'Lead pipeline analytics' },
+          400: { description: 'Invalid date range or unexpected query parameter' },
+          401: { description: 'Unauthorized' },
+        },
+      },
+    },
+    '/analytics/intent': {
+      get: {
+        tags: ['Analytics'],
+        summary: 'Get RBAC-scoped buying intent distribution, score buckets, top companies, and activity contributions',
+        operationId: 'getAnalyticsIntent',
+        parameters: [
+          { name: 'range', in: 'query', schema: { type: 'string', enum: ['7d', '30d', '90d', 'this_year', 'custom'], default: '30d' } },
+          { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } },
+        ],
+        responses: {
+          200: { description: 'Intent analytics' },
+          400: { description: 'Invalid date range or unexpected query parameter' },
+          401: { description: 'Unauthorized' },
+        },
+      },
+    },
+    '/analytics/campaigns': {
+      get: {
+        tags: ['Analytics'],
+        summary: 'Get campaign lifecycle counts, targeted companies, attributed leads, converted leads, and activity events',
+        operationId: 'getAnalyticsCampaigns',
+        parameters: [
+          { name: 'range', in: 'query', schema: { type: 'string', enum: ['7d', '30d', '90d', 'this_year', 'custom'], default: '30d' } },
+          { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } },
+        ],
+        responses: {
+          200: { description: 'Campaign analytics' },
+          400: { description: 'Invalid date range or unexpected query parameter' },
+          401: { description: 'Unauthorized' },
+        },
+      },
+    },
+    '/analytics/activities': {
+      get: {
+        tags: ['Analytics'],
+        summary: 'Get paginated recent buyer activities scoped to accessible non-archived companies',
+        operationId: 'getAnalyticsActivities',
+        parameters: [
+          { name: 'range', in: 'query', schema: { type: 'string', enum: ['7d', '30d', '90d', 'this_year', 'custom'], default: '30d' } },
+          { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'eventType', in: 'query', schema: { type: 'string' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } },
+        ],
+        responses: {
+          200: { description: 'Paginated recent activities' },
+          400: { description: 'Invalid query parameters' },
+          401: { description: 'Unauthorized' },
         },
       },
     },

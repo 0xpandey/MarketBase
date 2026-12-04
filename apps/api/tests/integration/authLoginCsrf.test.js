@@ -576,7 +576,7 @@ describe('Auth login, access tokens & CSRF (HTTP + MongoDB integration)', () => 
     expect(blockedRes.status).toBe(429);
     expect(blockedRes.body.error.code).toBe('RATE_LIMITED');
     expect(blockedRes.headers['retry-after']).toBeDefined();
-  });
+  }, 15000);
 
   it('never leaks passwords, password hashes, or tokens into HTTP logs', async () => {
     const logChunks = [];

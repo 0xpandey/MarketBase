@@ -244,6 +244,7 @@ activitySchema.pre('validate', function validateActivityMetadata() {
 });
 
 activitySchema.index({ company: 1, occurredAt: -1 });
+activitySchema.index({ occurredAt: -1 });
 activitySchema.index({ idempotencyKey: 1 }, { unique: true });
 activitySchema.index({ visitorId: 1, company: 1, sessionId: 1 });
 activitySchema.index(

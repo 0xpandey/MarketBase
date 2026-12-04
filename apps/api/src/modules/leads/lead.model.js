@@ -205,6 +205,8 @@ leadSchema.index({ assignedTo: 1, status: 1 });
 leadSchema.index({ campaign: 1, status: 1 });
 leadSchema.index({ enquiryIdempotencyKey: 1 }, { unique: true, sparse: true });
 leadSchema.index({ createdAt: -1 });
+leadSchema.index({ isArchived: 1, createdAt: -1 });
+leadSchema.index({ isArchived: 1, convertedAt: -1 });
 leadSchema.index({ isArchived: 1, updatedAt: -1 });
 
 export const Lead = mongoose.models.Lead || mongoose.model('Lead', leadSchema);

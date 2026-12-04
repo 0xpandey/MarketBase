@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { AuthProvider } from '../features/auth/AuthContext.jsx';
@@ -13,6 +14,29 @@ import { LeadsPage } from '../features/leads/LeadsPage.jsx';
 import { AppLayout } from '../layouts/AppLayout.jsx';
 import { NotFoundPage } from './NotFoundPage.jsx';
 import { ShellDashboardPage } from './ShellDashboardPage.jsx';
+
+const AnalyticsPage = lazy(() =>
+  import('../features/analytics/AnalyticsPage.jsx').then((module) => ({
+    default: module.AnalyticsPage,
+  }))
+);
+
+function AnalyticsRouteFallback() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading analytics dashboard"
+      className="bg-surface border border-hairline rounded-card p-6 space-y-4 animate-pulse"
+    >
+      <div className="h-5 w-56 bg-subtle rounded" />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="h-24 bg-subtle rounded" />
+        <div className="h-24 bg-subtle rounded" />
+        <div className="h-24 bg-subtle rounded" />
+      </div>
+    </div>
+  );
+}
 
 /**
  * Route tree for the MarketPulse CRM application.
@@ -33,6 +57,14 @@ export function AppRoutes() {
           <Route path="/leads/:id" element={<LeadDetailPage />} />
           <Route path="/campaigns" element={<CampaignsPage />} />
           <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
+          <Route
+            path="/analytics"
+            element={
+              <Suspense fallback={<AnalyticsRouteFallback />}>
+                <AnalyticsPage />
+              </Suspense>
+            }
+          />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

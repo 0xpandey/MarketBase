@@ -24,7 +24,7 @@ const testConfig = loadEnvConfig({
   LOG_LEVEL: 'silent',
   JWT_ACCESS_SECRET: 'campaigns_integration_jwt_secret_minimum_32_chars',
   CSRF_SECRET: 'campaigns_integration_csrf_secret_minimum_32_chars',
-  CORS_ORIGINS: 'http://localhost:5173',
+  CORS_ORIGINS: 'http://localhost:5173,http://localhost:5174',
   AUTH_ALLOWED_ORIGINS: 'http://localhost:5173',
 });
 
@@ -583,5 +583,196 @@ describe('Campaign Management & Attribution API (HTTP + MongoDB rs0 integration)
       });
     expect(attrMassAssign.status).toBe(400);
     expect(attrMassAssign.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('verifies RBAC positive operations for Marketing Manager and Sales Manager while preserving Sales Rep ownership restrictions', async () => {
+    const mkt = await authSessionForUser(app, marketingUser);
+    const salesMgr = await authSessionForUser(app, salesManagerUser);
+    const rep1 = await authSessionForUser(app, repOneUser);
+
+    const [rep1Company, rep2Company] = await Company.create([
+      {
+        name: 'Rep1 Owned Co',
+        industry: 'Jewellery',
+        country: 'India',
+        companySize: 'medium',
+        owner: repOneUser._id,
+      },
+      {
+        name: 'Rep2 Owned Co',
+        industry: 'Jewellery',
+        country: 'India',
+        companySize: 'large',
+        owner: repTwoUser._id,
+      },
+    ]);
+
+    const rep2Lead = await Lead.create({
+      title: 'Rep2 Pipeline Deal',
+      company: rep2Company._id,
+      isVerifiedCompany: true,
+      assignedTo: repTwoUser._id,
+      source: 'manual',
+      campaign: null,
+      status: 'new',
+    });
+
+    // 1. Marketing Manager performs permitted campaign management operations
+    const createRes = await request(app)
+      .post('/api/v1/campaigns')
+      .set('Origin', ORIGIN)
+      .set('Cookie', mkt.cookieHeader)
+      .set('X-CSRF-Token', mkt.csrfToken)
+      .send({ name: 'RBAC Positive Campaign', channel: 'email' });
+    expect(createRes.status).toBe(201);
+    const campaignId = createRes.body.data.campaign.id;
+
+    const updateRes = await request(app)
+      .patch(`/api/v1/campaigns/${campaignId}`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', mkt.cookieHeader)
+      .set('X-CSRF-Token', mkt.csrfToken)
+      .send({ description: 'Updated by Marketing Manager' });
+    expect(updateRes.status).toBe(200);
+
+    const activateRes = await request(app)
+      .patch(`/api/v1/campaigns/${campaignId}/status`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', mkt.cookieHeader)
+      .set('X-CSRF-Token', mkt.csrfToken)
+      .send({ status: 'active' });
+    expect(activateRes.status).toBe(200);
+
+    const enrollRes = await request(app)
+      .post(`/api/v1/campaigns/${campaignId}/accounts`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', mkt.cookieHeader)
+      .set('X-CSRF-Token', mkt.csrfToken)
+      .send({ companyIds: [String(rep1Company._id), String(rep2Company._id)] });
+    expect(enrollRes.status).toBe(200);
+    expect(enrollRes.body.data.enrollment.enrolledCount).toBe(2);
+
+    // 2. Sales Manager performs permitted Lead attribution
+    const candidatesRes = await request(app)
+      .get(`/api/v1/campaigns/${campaignId}/attribution-candidates`)
+      .set('Cookie', salesMgr.cookieHeader);
+    expect(candidatesRes.status).toBe(200);
+    expect(candidatesRes.body.data.candidates.length).toBeGreaterThanOrEqual(1);
+
+    const salesMgrAttr = await request(app)
+      .patch(`/api/v1/leads/${rep2Lead._id}/campaign`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', salesMgr.cookieHeader)
+      .set('X-CSRF-Token', salesMgr.csrfToken)
+      .send({ campaign: campaignId });
+    expect(salesMgrAttr.status).toBe(200);
+    expect(salesMgrAttr.body.data.lead.campaign).toBe(campaignId);
+    expect(salesMgrAttr.body.data.lead.campaignAttributedBy).toBe(String(salesManagerUser._id));
+
+    // 3. Sales Rep cannot attribute Leads or manage campaigns, and ownership restrictions remain enforced
+    const repAttrDenied = await request(app)
+      .patch(`/api/v1/leads/${rep2Lead._id}/campaign`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', rep1.cookieHeader)
+      .set('X-CSRF-Token', rep1.csrfToken)
+      .send({ campaign: null });
+    expect(repAttrDenied.status).toBe(403);
+
+    const repCampaignDenied = await request(app)
+      .post('/api/v1/campaigns')
+      .set('Origin', ORIGIN)
+      .set('Cookie', rep1.cookieHeader)
+      .set('X-CSRF-Token', rep1.csrfToken)
+      .send({ name: 'Rep Attempt', channel: 'email' });
+    expect(repCampaignDenied.status).toBe(403);
+
+    const repCompanyDenied = await request(app)
+      .get(`/api/v1/companies/${rep2Company._id}`)
+      .set('Cookie', rep1.cookieHeader);
+    expect(repCompanyDenied.status).toBe(404);
+
+    const repLeadDenied = await request(app)
+      .get(`/api/v1/leads/${rep2Lead._id}`)
+      .set('Cookie', rep1.cookieHeader);
+    expect(repLeadDenied.status).toBe(404);
+  });
+
+  it('attributes and unattributes an Option B corporate-email ERP enquiry without creating a Contact or altering verification status/source', async () => {
+    const mkt = await authSessionForUser(app, marketingUser);
+
+    const company = await Company.create({
+      name: 'Option B Corp',
+      industry: 'Jewellery',
+      country: 'India',
+      companySize: 'medium',
+      domain: 'optionb-corp.example',
+      owner: repOneUser._id,
+    });
+
+    const campaignRes = await request(app)
+      .post('/api/v1/campaigns')
+      .set('Origin', ORIGIN)
+      .set('Cookie', mkt.cookieHeader)
+      .set('X-CSRF-Token', mkt.csrfToken)
+      .send({ name: 'Option B Attribution Campaign', channel: 'outbound' });
+    expect(campaignRes.status).toBe(201);
+    const campaignId = campaignRes.body.data.campaign.id;
+
+    // Submit public ERP contact_submission with corporate email matching company.domain (no demoCompanyId)
+    const ingestRes = await request(app)
+      .post('/api/v1/activities/ingest')
+      .set('Origin', 'http://localhost:5174')
+      .send({
+        visitorId: '33333333-3333-4333-8333-333333333333',
+        sessionId: '44444444-4444-4444-8444-444444444444',
+        eventType: 'contact_submission',
+        idempotencyKey: 'optionb-camp-ingest-1',
+        metadata: {
+          contactName: 'Kiran Shah',
+          contactEmail: 'kiran@optionb-corp.example',
+          enquirySubject: 'ERP Quote Request',
+          enquiryMessage: 'Looking for multi-branch inventory.',
+        },
+      });
+    expect(ingestRes.status).toBe(201);
+
+    // Confirm Option B state before attribution: no Contact created, isVerifiedCompany=false, source='erp_enquiry', campaign=null
+    expect(await Contact.countDocuments({ company: company._id })).toBe(0);
+    const ingestedLead = await Lead.findOne({ enquiryIdempotencyKey: 'optionb-camp-ingest-1' }).lean();
+    expect(ingestedLead).toBeTruthy();
+    const leadId = String(ingestedLead._id);
+    expect(ingestedLead.isVerifiedCompany).toBe(false);
+    expect(ingestedLead.source).toBe('erp_enquiry');
+    expect(ingestedLead.campaign).toBeNull();
+
+    // Attribute the unverified ERP enquiry to the campaign
+    const attrRes = await request(app)
+      .patch(`/api/v1/leads/${leadId}/campaign`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', mkt.cookieHeader)
+      .set('X-CSRF-Token', mkt.csrfToken)
+      .send({ campaign: campaignId });
+    expect(attrRes.status).toBe(200);
+    expect(attrRes.body.data.lead.campaign).toBe(campaignId);
+    expect(attrRes.body.data.lead.isVerifiedCompany).toBe(false);
+    expect(attrRes.body.data.lead.source).toBe('erp_enquiry');
+    expect(attrRes.body.data.lead.campaignAttributedBy).toBe(String(marketingUser._id));
+    expect(attrRes.body.data.lead.campaignAttributedAt).toBeTruthy();
+    expect(await Contact.countDocuments({ company: company._id })).toBe(0);
+
+    // Remove attribution -> verification status and source remain unchanged
+    const unattrRes = await request(app)
+      .patch(`/api/v1/leads/${leadId}/campaign`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', mkt.cookieHeader)
+      .set('X-CSRF-Token', mkt.csrfToken)
+      .send({ campaign: null });
+    expect(unattrRes.status).toBe(200);
+    expect(unattrRes.body.data.lead.campaign).toBeNull();
+    expect(unattrRes.body.data.lead.campaignAttributedBy).toBeNull();
+    expect(unattrRes.body.data.lead.campaignAttributedAt).toBeNull();
+    expect(unattrRes.body.data.lead.isVerifiedCompany).toBe(false);
+    expect(unattrRes.body.data.lead.source).toBe('erp_enquiry');
+    expect(await Contact.countDocuments({ company: company._id })).toBe(0);
   });
 });
