@@ -8,6 +8,13 @@ const DEFAULT_ENV_PATH = path.resolve(__dirname, '../../.env');
 
 const VALID_NODE_ENVS = new Set(['development', 'test', 'production']);
 const VALID_LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
+const MIN_SECRET_LENGTH = 32;
+const DURATION_MULTIPLIERS = {
+  s: 1,
+  m: 60,
+  h: 3600,
+  d: 86400,
+};
 
 /**
  * Extracts the database name from a MongoDB connection URI.
@@ -90,13 +97,17 @@ function validatePort(rawPort, nodeEnv) {
  * @param {string} nodeEnv
  * @returns {string[]}
  */
-function validateCorsOrigins(rawOrigins, nodeEnv) {
+function validateOriginList(rawOrigins, varName, nodeEnv, defaultOrigins) {
   let source = rawOrigins;
-  if (!source || !source.trim()) {
+  if (source === undefined) {
     if (nodeEnv === 'production') {
-      throw new Error('Missing required environment variable CORS_ORIGINS in production mode.');
+      throw new Error(`Missing required environment variable ${varName} in production mode.`);
     }
-    source = 'http://localhost:5173,http://localhost:5174';
+    source = defaultOrigins;
+  }
+
+  if (typeof source !== 'string' || !source.trim()) {
+    throw new Error(`Invalid ${varName}: must contain at least one valid origin URL.`);
   }
 
   const origins = source
@@ -105,33 +116,92 @@ function validateCorsOrigins(rawOrigins, nodeEnv) {
     .filter(Boolean);
 
   if (origins.length === 0) {
-    throw new Error('Invalid CORS_ORIGINS: must contain at least one valid origin URL.');
+    throw new Error(`Invalid ${varName}: must contain at least one valid origin URL.`);
   }
 
   for (const origin of origins) {
     if (origin === '*') {
-      throw new Error('Invalid CORS_ORIGINS: wildcard "*" is prohibited when credentials are enabled.');
+      throw new Error(`Invalid ${varName}: wildcard "*" is prohibited when credentials are enabled.`);
     }
 
     let parsed;
     try {
       parsed = new URL(origin);
     } catch {
-      throw new Error(`Invalid CORS_ORIGINS entry "${origin}": must be a valid http:// or https:// URL.`);
+      throw new Error(`Invalid ${varName} entry "${origin}": must be a valid http:// or https:// URL.`);
     }
 
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error(`Invalid CORS_ORIGINS entry "${origin}": protocol must be http: or https:.`);
+      throw new Error(`Invalid ${varName} entry "${origin}": protocol must be http: or https:.`);
     }
 
     if (parsed.pathname !== '/' || parsed.search || parsed.hash) {
       throw new Error(
-        `Invalid CORS_ORIGINS entry "${origin}": origin must not include a path, query string, or hash.`
+        `Invalid ${varName} entry "${origin}": origin must not include a path, query string, or hash.`
       );
     }
   }
 
   return origins;
+}
+
+/**
+ * Validates a cryptographic secret from environment variables.
+ * Never logs or echoes the secret value.
+ *
+ * @param {string|undefined} rawSecret
+ * @param {string} varName
+ * @param {{ required?: boolean }} [options]
+ * @returns {string|undefined}
+ */
+function validateSecret(rawSecret, varName, { required = false } = {}) {
+  if (rawSecret === undefined || rawSecret === '') {
+    if (required) {
+      throw new Error(
+        `Missing required environment variable ${varName}. Check apps/api/.env against apps/api/.env.example.`
+      );
+    }
+    return undefined;
+  }
+
+  if (typeof rawSecret !== 'string' || rawSecret.trim().length < MIN_SECRET_LENGTH) {
+    throw new Error(
+      `Invalid ${varName}: must be a non-empty string of at least ${MIN_SECRET_LENGTH} characters.`
+    );
+  }
+
+  return rawSecret;
+}
+
+/**
+ * Parses a duration string (e.g., "15m", "900s", "1h") into positive integer seconds.
+ *
+ * @param {string} rawDuration
+ * @param {string} varName
+ * @returns {number}
+ */
+export function parseDurationToSeconds(rawDuration, varName = 'DURATION') {
+  if (typeof rawDuration !== 'string' || !rawDuration.trim()) {
+    throw new Error(`Invalid ${varName}: duration must be a non-empty string.`);
+  }
+
+  const normalized = rawDuration.trim();
+  const match = /^(\d+)([smhd]?)$/i.exec(normalized);
+  if (!match) {
+    throw new Error(
+      `Invalid ${varName} "${normalized}": expected positive integer with optional unit (s, m, h, d).`
+    );
+  }
+
+  const amount = Number(match[1]);
+  const unit = (match[2] || 's').toLowerCase();
+  const seconds = amount * DURATION_MULTIPLIERS[unit];
+
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) {
+    throw new Error(`Invalid ${varName} "${normalized}": duration must be greater than 0 seconds.`);
+  }
+
+  return seconds;
 }
 
 /**
@@ -166,7 +236,18 @@ export function loadEnvConfig(rawEnv = process.env) {
     ? validateMongoUri(rawEnv.MONGODB_TEST_URI, 'MONGODB_TEST_URI', { requireTestSuffix: true })
     : validateMongoUri(rawEnv.MONGODB_URI, 'MONGODB_URI');
 
-  const corsOrigins = validateCorsOrigins(rawEnv.CORS_ORIGINS, nodeEnv);
+  const corsOrigins = validateOriginList(
+    rawEnv.CORS_ORIGINS,
+    'CORS_ORIGINS',
+    nodeEnv,
+    'http://localhost:5173,http://localhost:5174'
+  );
+  const authAllowedOrigins = validateOriginList(
+    rawEnv.AUTH_ALLOWED_ORIGINS,
+    'AUTH_ALLOWED_ORIGINS',
+    nodeEnv,
+    'http://localhost:5173'
+  );
 
   const defaultLogLevel = isTest ? 'silent' : 'info';
   const logLevel = rawEnv.LOG_LEVEL ? rawEnv.LOG_LEVEL.trim() : defaultLogLevel;
@@ -178,6 +259,20 @@ export function loadEnvConfig(rawEnv = process.env) {
 
   const swaggerEnabled = nodeEnv === 'development';
 
+  const jwtAccessSecret = validateSecret(rawEnv.JWT_ACCESS_SECRET, 'JWT_ACCESS_SECRET', {
+    required: isProduction,
+  });
+  const jwtAccessExpiresIn = rawEnv.JWT_ACCESS_EXPIRES_IN
+    ? rawEnv.JWT_ACCESS_EXPIRES_IN.trim()
+    : '15m';
+  const jwtAccessExpiresInSeconds = parseDurationToSeconds(
+    jwtAccessExpiresIn,
+    'JWT_ACCESS_EXPIRES_IN'
+  );
+  const csrfSecret = validateSecret(rawEnv.CSRF_SECRET, 'CSRF_SECRET', {
+    required: isProduction,
+  });
+
   return Object.freeze({
     nodeEnv,
     isProduction,
@@ -185,8 +280,13 @@ export function loadEnvConfig(rawEnv = process.env) {
     port,
     mongoUri,
     corsOrigins,
+    authAllowedOrigins,
     logLevel,
     swaggerEnabled,
+    jwtAccessSecret,
+    jwtAccessExpiresIn,
+    jwtAccessExpiresInSeconds,
+    csrfSecret,
   });
 }
 

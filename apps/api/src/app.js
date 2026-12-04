@@ -7,6 +7,7 @@ import { createHttpLogger, createLogger } from './config/logger.js';
 import { openApiSpec } from './config/swagger.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { createAuthRoutes } from './modules/auth/auth.routes.js';
 import healthRoutes from './modules/health/health.routes.js';
 
 /**
@@ -48,6 +49,10 @@ export function createApp({ config, logger } = {}) {
   }
 
   app.use('/api/v1/health', healthRoutes);
+
+  if (config.jwtAccessSecret && config.csrfSecret) {
+    app.use('/api/v1/auth', createAuthRoutes({ config }));
+  }
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ logger: appLogger, isProduction: config.isProduction }));

@@ -4,12 +4,14 @@ import pinoHttp from 'pino-http';
 const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
+  'req.headers["x-csrf-token"]',
   'res.headers["set-cookie"]',
   '*.password',
   '*.passwordHash',
   '*.refreshToken',
   '*.accessToken',
   '*.csrfSecret',
+  '*.jwtAccessSecret',
   '*.token',
 ];
 

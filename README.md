@@ -1,6 +1,6 @@
 # MarketPulse — AI-Powered B2B Sales & Marketing Intelligence Platform
 
-> **Project Status**: **Part 07A — Authentication Data Layer Complete** — `apps/api` (Express v5 + Mongoose + `/api/v1/health` + Swagger + `User` & `RefreshToken` models, `bcrypt` cost-12 password utilities, and safe CLI `bootstrapAdmin.js`), `apps/web` (MarketPulse CRM shell), and `apps/erp-demo` (NexusERP B2B jewellery ERP website) are implemented and tested. Auth endpoints (login, logout, refresh rotation, CSRF), auth/RBAC middleware, and frontend authentication begin in Part 07B+.
+> **Project Status**: **Part 07B1 — Login, Access Tokens & CSRF Complete** — `apps/api` (Express v5 + Mongoose + `/api/v1/health` + Swagger + Part 07A auth data layer + Part 07B1 `GET /api/v1/auth/csrf-token`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, `HttpOnly` HS256 JWT cookies, Signed Double-Submit CSRF, and login rate limiting), `apps/web` (MarketPulse CRM shell), and `apps/erp-demo` (NexusERP B2B jewellery ERP website) are implemented and tested. Refresh-token rotation/revocation, RBAC middleware, and frontend authentication begin in Part 07B2+.
 
 **MarketPulse** is an educational, local-first, full-stack MERN application (`JavaScript`) inspired by B2B Account-Based Marketing (ABM), Go-To-Market (GTM), and sales intelligence workflows. It demonstrates modular-monolith backend architecture, MongoDB data modeling with ACID transactions, cookie-based authentication with rotating refresh tokens and CSRF protection, role-based access control, real-time notifications, and optional provider-independent AI integration.
 
@@ -132,6 +132,12 @@ MarketPulse is designed as a **calm, high-signal, analytical B2B workspace** bui
     node apps/api/src/scripts/bootstrapAdmin.js
     Remove-Item Env:BOOTSTRAP_ADMIN_NAME, Env:BOOTSTRAP_ADMIN_EMAIL, Env:BOOTSTRAP_ADMIN_PASSWORD
     ```
+- **Authentication Endpoints, Access Tokens & CSRF (`Part 07B1`)**:
+  - `GET /api/v1/auth/csrf-token`: Origin-checked endpoint setting readable HMAC-SHA256 signed `mp_csrf` cookie (`{nonce}.{hmac}`, `SameSite=Lax`, `Path=/`) and returning `{ csrfToken }`.
+  - `POST /api/v1/auth/login`: Rate-limited (`10 req / 15m`), CSRF-protected, strict-validated `{ email, password }` login issuing `HttpOnly` `mp_access_token` cookie (`HS256`, `15m`, `{ sub, role, iat, exp }`), rotating `mp_csrf`, updating `lastLoginAt`, and returning `{ user }` without exposing secrets.
+  - `POST /api/v1/auth/logout`: CSRF-protected endpoint clearing `mp_access_token` (`204 No Content`, works even when the access token is expired or missing). *(Limited to access-token cookie clearing in Part 07B1; refresh-token persistence/revocation is Part 07B2.)*
+  - `GET /api/v1/auth/me`: Authenticated endpoint validating `mp_access_token`, active user status, and normalized `iat >= passwordChangedAt`.
+  - Required env vars in `apps/api/.env` (see [`apps/api/.env.example`](./apps/api/.env.example)): `JWT_ACCESS_SECRET` (`>= 32` chars), `JWT_ACCESS_EXPIRES_IN` (`15m`), `CSRF_SECRET` (`>= 32` chars), and `AUTH_ALLOWED_ORIGINS` (`http://localhost:5173` locally, isolating CRM auth/CSRF endpoints from the ERP demo origin).
 - **Available Scripts**:
   - `npm run workspaces:config` (`npm pkg get workspaces`) — prints the configured npm workspace pattern (`"apps/*"`).
   - **Backend (`apps/api`)**: `npm run dev --workspace=apps/api` (`node --watch src/server.js`), `npm start --workspace=apps/api`, `npm test --workspace=apps/api`, `npm run test:unit --workspace=apps/api`, `npm run test:integration --workspace=apps/api`.
@@ -139,7 +145,7 @@ MarketPulse is designed as a **calm, high-signal, analytical B2B workspace** bui
   - **ERP Demo (`apps/erp-demo`)**: `npm run dev --workspace=apps/erp-demo` (`5174`), `npm run build --workspace=apps/erp-demo`, `npm test --workspace=apps/erp-demo`.
 - **Ports**: CRM (`5173`), ERP Demo (`5174`), Express API & Swagger (`5000`, `/api/v1/health`, `/api-docs` in `development`), MongoDB (`27017`).
 - **Environment Templates** *(local-development placeholders only; real `.env*` files are excluded by [`.gitignore`](./.gitignore))*:
-  - [`apps/api/.env.example`](./apps/api/.env.example): `NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_TEST_URI`, `JWT_ACCESS_SECRET`, `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_SECRET`, `JWT_REFRESH_EXPIRES_IN`, `CSRF_SECRET`, `CORS_ORIGINS`, `AI_PROVIDER` (`none` default), `OLLAMA_BASE_URL`, `OLLAMA_MODEL`.
+  - [`apps/api/.env.example`](./apps/api/.env.example): `NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_TEST_URI`, `JWT_ACCESS_SECRET`, `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_SECRET`, `JWT_REFRESH_EXPIRES_IN`, `CSRF_SECRET`, `CORS_ORIGINS`, `AUTH_ALLOWED_ORIGINS`, `AI_PROVIDER` (`none` default), `OLLAMA_BASE_URL`, `OLLAMA_MODEL`.
   - [`apps/web/.env.example`](./apps/web/.env.example): `VITE_API_BASE_URL`, `VITE_SOCKET_URL`.
   - [`apps/erp-demo/.env.example`](./apps/erp-demo/.env.example): `VITE_API_BASE_URL`.
 
@@ -193,9 +199,10 @@ D:\MarketBase\
 - [x] **Task 05 (Part 05)**: Backend & Database foundation (`apps/api` Express app, env validation, Pino logger, Helmet/CORS, centralized error handler, MongoDB connection lifecycle, `/api/v1/health`, `/api-docs`, and Vitest + Supertest tests).
 - [x] **Task 06 (Part 06)**: Frontend & ERP Demo foundation (`apps/web` CRM shell & design tokens, `apps/erp-demo` NexusERP 6-page layout, Fetch `apiClient`s, `ErrorBoundary`, React Router, and Vitest + RTL tests).
 - [x] **Task 07A (Part 07A)**: Authentication data layer (`User` and `RefreshToken` Mongoose models, `bcrypt` cost-12 password utilities, safe CLI `bootstrapAdmin.js`, and unit/integration tests against `marketpulse_test`).
-- [ ] **Part 07B+ *(Not Started)***: Auth endpoints (login, logout, refresh rotation, CSRF) & RBAC middleware -> Companies & Contacts -> Leads -> ERP Demo & Activity Ingestion -> Intent Scoring -> Campaigns -> Analytics -> Tasks & Socket.IO -> Optional AI -> Hardening & Full Test Suite.
+- [x] **Task 07B1 (Part 07B1)**: Login, HS256 JWT `HttpOnly` access cookies, Signed Double-Submit CSRF (`mp_csrf` + `X-CSRF-Token`), login rate limiting (`10 req / 15m`), minimal `authenticate` middleware, `GET /api/v1/auth/me`, and `POST /api/v1/auth/logout`.
+- [ ] **Part 07B2+ *(Not Started)***: Refresh-token rotation & reuse detection -> RBAC middleware -> Companies & Contacts -> Leads -> ERP Demo & Activity Ingestion -> Intent Scoring -> Campaigns -> Analytics -> Tasks & Socket.IO -> Optional AI -> Hardening & Full Test Suite.
 
 ## Known Limitations & Future Scope
 
-- **Current State**: Backend (`apps/api` with verified local MongoDB `rs0` connectivity and Part 07A authentication data layer), CRM shell (`apps/web`), and NexusERP marketing shell (`apps/erp-demo`) foundations are implemented and tested; login/logout/refresh endpoints, CSRF protection, auth/RBAC middleware, frontend `AuthContext`, Socket.IO, visitor tracking, and CRM domain modules are not implemented yet.
+- **Current State**: Backend (`apps/api` with verified local MongoDB `rs0` connectivity, Part 07A auth data layer, and Part 07B1 login/access-token/CSRF endpoints), CRM shell (`apps/web`), and NexusERP marketing shell (`apps/erp-demo`) are implemented and tested; refresh-token persistence/rotation/reuse detection, password-change endpoint, RBAC middleware, frontend `AuthContext`, Socket.IO, visitor tracking, and CRM domain modules are not implemented yet.
 - **MVP Scope Boundaries**: In-process task due-soon scheduler assumes a single API process; intent scoring uses all-time accumulation (rolling 30-day decay, multi-instance distributed locking, Playwright E2E, and optional Python ML pipelines are deferred to future phases).

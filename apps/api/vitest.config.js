@@ -6,6 +6,7 @@ export default defineConfig({
     globals: false,
     clearMocks: true,
     restoreMocks: true,
+    fileParallelism: false,
     include: ['tests/**/*.test.js'],
   },
 });
