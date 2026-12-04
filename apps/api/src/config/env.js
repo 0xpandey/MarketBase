@@ -8,6 +8,7 @@ const DEFAULT_ENV_PATH = path.resolve(__dirname, '../../.env');
 
 const VALID_NODE_ENVS = new Set(['development', 'test', 'production']);
 const VALID_LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
+const VALID_AI_PROVIDERS = new Set(['none', 'fallback', 'ollama', 'gemini']);
 const MIN_SECRET_LENGTH = 32;
 const DURATION_MULTIPLIERS = {
   s: 1,
@@ -280,6 +281,61 @@ export function loadEnvConfig(rawEnv = process.env) {
     required: isProduction,
   });
 
+  const aiProvider = rawEnv.AI_PROVIDER ? rawEnv.AI_PROVIDER.trim().toLowerCase() : 'none';
+  if (!VALID_AI_PROVIDERS.has(aiProvider)) {
+    throw new Error(
+      `Invalid AI_PROVIDER "${rawEnv.AI_PROVIDER}": must be one of ${Array.from(VALID_AI_PROVIDERS).join(', ')}.`
+    );
+  }
+
+  const rawOllamaBaseUrl = rawEnv.OLLAMA_BASE_URL
+    ? rawEnv.OLLAMA_BASE_URL.trim()
+    : 'http://localhost:11434';
+  let ollamaBaseUrl;
+  try {
+    const parsedOllama = new URL(rawOllamaBaseUrl);
+    if (parsedOllama.protocol !== 'http:' && parsedOllama.protocol !== 'https:') {
+      throw new Error('protocol');
+    }
+    ollamaBaseUrl = parsedOllama.origin;
+  } catch {
+    throw new Error(
+      `Invalid OLLAMA_BASE_URL "${rawOllamaBaseUrl}": must be a valid http:// or https:// URL.`
+    );
+  }
+
+  const ollamaModel = rawEnv.OLLAMA_MODEL ? rawEnv.OLLAMA_MODEL.trim() : 'llama3.1';
+  if (!ollamaModel) {
+    throw new Error('Invalid OLLAMA_MODEL: must be a non-empty model name.');
+  }
+
+  const rawGeminiApiKey = typeof rawEnv.GEMINI_API_KEY === 'string' ? rawEnv.GEMINI_API_KEY.trim() : '';
+  if (aiProvider === 'gemini' && !rawGeminiApiKey) {
+    throw new Error(
+      'Missing required environment variable GEMINI_API_KEY when AI_PROVIDER=gemini.'
+    );
+  }
+  const geminiApiKey = rawGeminiApiKey || undefined;
+
+  const geminiModel = rawEnv.GEMINI_MODEL ? rawEnv.GEMINI_MODEL.trim() : 'gemini-3.5-flash-lite';
+  if (!geminiModel) {
+    throw new Error('Invalid GEMINI_MODEL: must be a non-empty model name.');
+  }
+
+  const aiTimeoutMs = rawEnv.AI_TIMEOUT_MS !== undefined && rawEnv.AI_TIMEOUT_MS !== ''
+    ? Number(rawEnv.AI_TIMEOUT_MS)
+    : 15000;
+  if (!Number.isInteger(aiTimeoutMs) || aiTimeoutMs < 100 || aiTimeoutMs > 60000) {
+    throw new Error('Invalid AI_TIMEOUT_MS: must be an integer between 100 and 60000.');
+  }
+
+  const aiMaxRetries = rawEnv.AI_MAX_RETRIES !== undefined && rawEnv.AI_MAX_RETRIES !== ''
+    ? Number(rawEnv.AI_MAX_RETRIES)
+    : 1;
+  if (!Number.isInteger(aiMaxRetries) || aiMaxRetries < 0 || aiMaxRetries > 3) {
+    throw new Error('Invalid AI_MAX_RETRIES: must be an integer between 0 and 3.');
+  }
+
   return Object.freeze({
     nodeEnv,
     isProduction,
@@ -296,6 +352,13 @@ export function loadEnvConfig(rawEnv = process.env) {
     jwtRefreshExpiresIn,
     jwtRefreshExpiresInSeconds,
     csrfSecret,
+    aiProvider,
+    ollamaBaseUrl,
+    ollamaModel,
+    geminiApiKey,
+    geminiModel,
+    aiTimeoutMs,
+    aiMaxRetries,
   });
 }
 

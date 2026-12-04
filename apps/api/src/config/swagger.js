@@ -48,6 +48,10 @@ export const openApiSpec = {
       name: 'Analytics',
       description: 'RBAC-scoped business intelligence aggregations, KPIs, intent, campaign, and activity analytics',
     },
+    {
+      name: 'AI',
+      description: 'Optional provider-independent AI Account Intelligence query endpoint with RBAC-scoped read-only tools',
+    },
   ],
   paths: {
     '/health': {
@@ -884,6 +888,40 @@ export const openApiSpec = {
         },
       },
     },
+    '/ai/query': {
+      post: {
+        tags: ['AI'],
+        summary: 'Query the optional AI Account Intelligence Assistant (CSRF & rate-limit protected)',
+        operationId: 'queryAiAssistant',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/AiQueryInput',
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Structured AI or deterministic fallback response with grounded source citations',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/AiQueryResponse',
+                },
+              },
+            },
+          },
+          400: { description: 'Invalid question, oversized input (>500 chars), or unexpected fields' },
+          401: { description: 'Authentication required' },
+          403: { description: 'CSRF validation failed or insufficient permissions' },
+          429: { description: 'AI rate limit exceeded' },
+          503: { description: 'AI provider is disabled (AI_PROVIDER=none) or unavailable' },
+        },
+      },
+    },
   },
   components: {
     schemas: {
@@ -993,6 +1031,50 @@ export const openApiSpec = {
           dueDate: { type: 'string', format: 'date-time' },
           priority: { type: 'string', enum: ['low', 'medium', 'high'] },
           status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+        },
+      },
+      AiQueryInput: {
+        type: 'object',
+        required: ['question'],
+        additionalProperties: false,
+        properties: {
+          question: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            example: 'Which jewellery companies should the sales team contact today, and why?',
+          },
+        },
+      },
+      AiQueryResponse: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean', example: true },
+          data: {
+            type: 'object',
+            properties: {
+              answer: { type: 'string' },
+              provider: { type: 'string', enum: ['gemini', 'ollama', 'fallback'] },
+              model: { type: 'string', nullable: true },
+              usedFallback: { type: 'boolean' },
+              fallbackReason: { type: 'string', nullable: true },
+              toolsUsed: { type: 'array', items: { type: 'string' } },
+              citations: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    type: { type: 'string', enum: ['company', 'activity', 'lead', 'task'] },
+                    id: { type: 'string' },
+                    label: { type: 'string' },
+                    sublabel: { type: 'string', nullable: true },
+                    link: { type: 'string', nullable: true },
+                  },
+                },
+              },
+              disclaimer: { type: 'string' },
+            },
+          },
         },
       },
       ErrorResponse: {

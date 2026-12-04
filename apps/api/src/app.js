@@ -16,6 +16,7 @@ import { createCampaignRoutes } from './modules/campaigns/campaigns.routes.js';
 import { createAnalyticsRoutes } from './modules/analytics/analytics.routes.js';
 import { createTaskRoutes } from './modules/tasks/tasks.routes.js';
 import { createNotificationRoutes } from './modules/notifications/notifications.routes.js';
+import { createAiRoutes } from './modules/ai/ai.routes.js';
 import healthRoutes from './modules/health/health.routes.js';
 
 /**
@@ -69,6 +70,7 @@ export function createApp({ config, logger } = {}) {
     app.use('/api/v1/analytics', createAnalyticsRoutes({ config }));
     app.use('/api/v1/tasks', createTaskRoutes({ config }));
     app.use('/api/v1/notifications', createNotificationRoutes({ config }));
+    app.use('/api/v1/ai', createAiRoutes({ config }));
   }
 
   app.use(notFoundHandler);

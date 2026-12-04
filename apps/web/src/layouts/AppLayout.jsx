@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
+import { AiAssistantDrawer } from '../features/ai/AiAssistantDrawer.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { useNotifications } from '../features/notifications/NotificationContext.jsx';
 import {
@@ -121,6 +122,7 @@ function SidebarNav({ user, unreadCount, onNavigate }) {
  */
 export function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const { user, logout } = useAuth();
   const { unreadCount } = useNotifications();
@@ -187,6 +189,13 @@ export function AppLayout() {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setAiDrawerOpen(true)}
+              className="inline-flex items-center justify-center h-8 px-2.5 gap-1.5 rounded-control border border-brand-primary/30 bg-brand-tint text-[12.5px] font-medium text-brand-primary hover:opacity-90"
+            >
+              AI Assistant
+            </button>
             <Link
               to="/notifications"
               aria-label={`Notifications (${unreadCount} unread)`}
@@ -233,6 +242,12 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
+
+      <AiAssistantDrawer
+        isOpen={aiDrawerOpen}
+        onClose={() => setAiDrawerOpen(false)}
+        userRole={user?.role}
+      />
     </div>
   );
 }

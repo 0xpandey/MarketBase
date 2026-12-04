@@ -656,9 +656,9 @@ For multi-document operations (e.g., `contact_submission` ingestion, lead `conve
 
 ## 15. AI Account Intelligence Architecture
 
-- **Optional & Provider-Independent**: `AI_PROVIDER=none` by default; `ai/provider.adapter.js` supports a **Deterministic Local Fallback** or local **Ollama** (`localhost:11434`). Core CRM features never depend on AI.
-- **Server-Side Tools (Read-Only, RBAC-Enforced)**: `getHighIntentCompanies`, `getCompanyActivity`, `getCompanyDetails`, `getAssignedLeads`, `getUpcomingTasks`—each executing through the authenticated user's domain services (`req.user`).
-- **Safety**: Input length `<= 500` chars, rate-limited (`20 req / 15m`), `15s` timeout, max `1` retry, no arbitrary DB queries, and plain/sanitized React rendering.
+- **Optional & Provider-Independent**: `AI_PROVIDER=none` by default (returning `503 AI_UNAVAILABLE` on `/api/v1/ai/query` while keeping the entire CRM operational). `ai/provider.adapter.js` (`generateWithTools({ systemPrompt, userPrompt, tools, messages })`) also supports `AI_PROVIDER=fallback` (deterministic local rule-based summary), `AI_PROVIDER=ollama` (local Ollama `/api/chat` at `OLLAMA_BASE_URL`, defaulting to `http://localhost:11434`), and `AI_PROVIDER=gemini` (Google Gemini REST `generateContent` with `functionDeclarations`/`functionResponse` using `GEMINI_MODEL=gemini-3.5-flash-lite` and server-side `GEMINI_API_KEY` sent exclusively via the `x-goog-api-key` header and redacted from logs). Provider outages, auth/quota errors, timeouts, or malformed responses degrade gracefully to deterministic fallback.
+- **Server-Side Tools (Read-Only, RBAC-Enforced)**: `getHighIntentCompanies`, `getCompanyActivity`, `getCompanyDetails`, `getAssignedLeads`, and `getUpcomingTasks`—each validating arguments strictly and executing exclusively through the authenticated user's domain services (`req.user`), enforcing Sales Rep ownership and denying Marketing Manager access to `getUpcomingTasks` (`403`).
+- **Safety & Prompt-Injection Defenses**: Input length `<= 500` chars with control-character stripping, unexpected-field rejection, per-user rate limiting (`20 req / 15m`), `15s` provider timeout (`AI_TIMEOUT_MS`), max `1` retry (`AI_MAX_RETRIES` on transient errors only), bounded tool-call loop (max `3` rounds), explicit `<untrusted_user_question>` / `<untrusted_tool_data>` isolation, HTML/script stripping on model output, no arbitrary DB queries, and plain-text React rendering (zero `dangerouslySetInnerHTML`).
 
 ---
 

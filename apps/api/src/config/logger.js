@@ -5,6 +5,7 @@ const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-csrf-token"]',
+  'req.headers["x-goog-api-key"]',
   'res.headers["set-cookie"]',
   '*.password',
   '*.passwordHash',
@@ -12,6 +13,8 @@ const REDACT_PATHS = [
   '*.accessToken',
   '*.csrfSecret',
   '*.jwtAccessSecret',
+  '*.geminiApiKey',
+  '*.apiKey',
   '*.token',
 ];
 
