@@ -364,4 +364,126 @@ describe('apiClient CSRF, Web Locks & post-lock session verification', () => {
     expect(mockFetch).toHaveBeenCalledTimes(3);
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
   });
+
+  it('does NOT trigger onSessionExpired on network errors, timeouts, or HTTP 5xx during /auth/me or /auth/refresh', async () => {
+    const scenarios = [
+      {
+        name: 'network error during /auth/me',
+        meResponse: () => Promise.reject(new TypeError('Failed to fetch')),
+        expectedCode: 'NETWORK_ERROR',
+      },
+      {
+        name: 'timeout AbortError during /auth/me',
+        meResponse: () => Promise.reject(new DOMException('The operation was aborted', 'AbortError')),
+        expectedCode: 'NETWORK_ERROR',
+      },
+      {
+        name: '503 server error during /auth/me',
+        meResponse: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                success: false,
+                error: { code: 'SERVICE_UNAVAILABLE', message: 'DB temporarily down' },
+              }),
+              { status: 503, headers: { 'content-type': 'application/json' } }
+            )
+          ),
+        expectedCode: 'SERVICE_UNAVAILABLE',
+      },
+      {
+        name: '500 server error during /auth/refresh',
+        meResponse: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                success: false,
+                error: { code: 'TOKEN_EXPIRED', message: 'Access token has expired.' },
+              }),
+              { status: 401, headers: { 'content-type': 'application/json' } }
+            )
+          ),
+        refreshResponse: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                success: false,
+                error: { code: 'INTERNAL_ERROR', message: 'Internal failure' },
+              }),
+              { status: 500, headers: { 'content-type': 'application/json' } }
+            )
+          ),
+        expectedCode: 'INTERNAL_ERROR',
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const onSessionExpired = vi.fn();
+      const mockFetch = vi.fn(async (url) => {
+        if (url.endsWith('/auth/me')) {
+          return scenario.meResponse();
+        }
+        if (url.endsWith('/auth/refresh') && scenario.refreshResponse) {
+          return scenario.refreshResponse();
+        }
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: 'TOKEN_EXPIRED', message: 'Access token has expired.' },
+          }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        );
+      });
+
+      const client = createApiClient({
+        baseUrl: 'http://localhost:5000/api/v1',
+        fetchImpl: mockFetch,
+        getCookieString: () => 'mp_csrf=csrf.token',
+        refreshCoordinator: createAuthRefreshCoordinator({
+          locks: createMockWebLocks(),
+          BroadcastChannelImpl: null,
+        }),
+      });
+      client.setOnSessionExpired(onSessionExpired);
+
+      await expect(client.get('/companies')).rejects.toMatchObject({
+        name: 'ApiClientError',
+        code: scenario.expectedCode,
+      });
+
+      expect(onSessionExpired).not.toHaveBeenCalled();
+    }
+  });
+
+  it('triggers refresh ONLY on 401 TOKEN_EXPIRED and not on 401 UNAUTHORIZED or 403 FORBIDDEN', async () => {
+    for (const errCase of [
+      { status: 401, code: 'UNAUTHORIZED', message: 'Authentication required.' },
+      { status: 403, code: 'FORBIDDEN', message: 'Access denied.' },
+    ]) {
+      const mockFetch = vi.fn(async () => {
+        return new Response(
+          JSON.stringify({ success: false, error: { code: errCase.code, message: errCase.message } }),
+          { status: errCase.status, headers: { 'content-type': 'application/json' } }
+        );
+      });
+
+      const client = createApiClient({
+        baseUrl: 'http://localhost:5000/api/v1',
+        fetchImpl: mockFetch,
+        getCookieString: () => 'mp_csrf=csrf.token',
+        refreshCoordinator: createAuthRefreshCoordinator({
+          locks: createMockWebLocks(),
+          BroadcastChannelImpl: null,
+        }),
+      });
+
+      await expect(client.get('/companies')).rejects.toMatchObject({
+        status: errCase.status,
+        code: errCase.code,
+      });
+
+      // Only the original /companies request; never calls /auth/me or /auth/refresh
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    }
+  });
 });

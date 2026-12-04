@@ -16,6 +16,17 @@ const AUTH_NO_REFRESH_PATHS = new Set([
 ]);
 
 /**
+ * Returns true only when an error represents an actual authentication/session
+ * failure (401) rather than a transient network, timeout, or 5xx server failure.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function shouldClearSessionOnError(err) {
+  return err instanceof ApiClientError && err.status === 401;
+}
+
+/**
  * Normalized error returned by the CRM API client.
  */
 export class ApiClientError extends Error {
@@ -279,7 +290,9 @@ export function createApiClient({
                 })
               : refreshErr;
 
-          onSessionExpiredHandler?.(normalizedErr);
+          if (shouldClearSessionOnError(normalizedErr)) {
+            onSessionExpiredHandler?.(normalizedErr);
+          }
           throw normalizedErr;
         }
 
