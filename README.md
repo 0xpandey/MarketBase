@@ -413,24 +413,20 @@ automatic-attribution features.
 
 ------------------------------------------------------------------------
 
-## Technology Stack
-
-  Layer                     Technologies
-  ------------------------- --------------------------------------------------------
-  Frontend                  React 19, JavaScript, Vite 8
-  Styling                   Tailwind CSS 3
-  Routing                   React Router 7
-  Charts                    Recharts
-  Backend                   Node.js, Express 5
-  Database                  MongoDB Community Edition, Mongoose
-  Authentication            JWT, opaque refresh tokens, bcrypt
-  Security                  Helmet, CORS, rate limiting, Signed Double-Submit CSRF
-  Real-time communication   Socket.IO
-  API documentation         OpenAPI 3.0, Swagger
-  Testing                   Vitest, Supertest, React Testing Library
-  Optional AI               Ollama, Gemini, local fallback
-
-------------------------------------------------------------------------
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, JavaScript, Vite 8 |
+| Styling | Tailwind CSS 3 |
+| Routing | React Router 7 |
+| Charts | Recharts |
+| Backend | Node.js, Express 5 |
+| Database | MongoDB Community Edition, Mongoose |
+| Authentication | JWT, opaque refresh tokens, bcrypt |
+| Security | Helmet, CORS, rate limiting, Signed Double-Submit CSRF |
+| Real-time communication | Socket.IO |
+| API documentation | OpenAPI 3.0, Swagger |
+| Testing | Vitest, Supertest, React Testing Library |
+| Optional AI | Ollama, Gemini, local fallback |-
 
 ## Getting Started
 
@@ -788,16 +784,7 @@ The implementation is guided by a few explicit principles:
 **Om Pandey**\
 B.Tech Computer Science and Engineering
 
--   GitHub: [Add your GitHub profile](https://github.com/)
--   LinkedIn: [Add your LinkedIn profile](https://www.linkedin.com/)
+-   GitHub: (https://github.com/0xpandey)
+-   LinkedIn: (https://www.linkedin.com/0xpandey)
 
 ------------------------------------------------------------------------
-
-```{=html}
-<p align="center">
-```
-`<strong>`{=html}MarketPulse --- Turn engagement signals into actionable
-account intelligence.`</strong>`{=html}
-```{=html}
-</p>
-```
