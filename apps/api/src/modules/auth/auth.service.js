@@ -3,7 +3,7 @@ import { AppError } from '../../shared/AppError.js';
 import { runInTransaction } from '../../shared/transaction.js';
 import { User } from '../users/user.model.js';
 import { signAccessToken } from './jwt.utils.js';
-import { verifyPassword } from './password.utils.js';
+import { hashPassword, verifyPassword } from './password.utils.js';
 import {
   REFRESH_TOKEN_REVOCATION_REASONS,
   RefreshToken,
@@ -65,13 +65,28 @@ export async function loginWithEmailAndPassword(
   }
 
   const now = new Date();
+  // Ensure new access tokens issued immediately after a password change never share
+  // the exact same Unix second as `passwordChangedAt`, preserving the fail-closed
+  // `decoded.iat <= changedAtSec` policy in `authenticate.js`.
+  if (user.passwordChangedAt) {
+    const changedAtSec = Math.floor(user.passwordChangedAt.getTime() / 1000);
+    const currentSec = Math.floor(Date.now() / 1000);
+    if (currentSec <= changedAtSec) {
+      const waitMs = (changedAtSec + 1) * 1000 - Date.now() + 5;
+      if (waitMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+    }
+  }
+
+  const issuedAt = new Date();
   const rawRefreshToken = generateOpaqueRefreshToken();
   const refreshTokenHash = hashRefreshToken(rawRefreshToken);
   const familyId = crypto.randomUUID();
-  const expiresAt = new Date(now.getTime() + jwtRefreshExpiresInSeconds * 1000);
+  const expiresAt = new Date(issuedAt.getTime() + jwtRefreshExpiresInSeconds * 1000);
   const meta = sanitizeClientMeta({ ip, userAgent });
 
-  user.lastLoginAt = now;
+  user.lastLoginAt = issuedAt;
 
   await runInTransaction(async (session) => {
     await user.save({ session });
@@ -286,4 +301,74 @@ export async function logoutSession({ rawRefreshToken } = {}) {
       },
     }
   );
+}
+
+/**
+ * Changes the authenticated user's password, updates `passwordChangedAt`, and
+ * atomically revokes all active refresh token families for that user.
+ *
+ * @param {{ userId: string, currentPassword: string, newPassword: string }} input
+ * @returns {Promise<{ message: string, requiresReauthentication: boolean }>}
+ */
+export async function changePassword({ userId, currentPassword, newPassword }) {
+  const user = await User.findById(userId).select('+passwordHash');
+  if (!user || !user.isActive) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Account is inactive or no longer exists.');
+  }
+
+  const currentMatches = await verifyPassword(currentPassword, user.passwordHash);
+  if (!currentMatches) {
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Current password is incorrect.');
+  }
+
+  if (newPassword === currentPassword) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'New password must be different from your current password.',
+      [
+        {
+          field: 'newPassword',
+          message: 'New password must be different from your current password.',
+        },
+      ]
+    );
+  }
+
+  const newPasswordHash = await hashPassword(newPassword);
+
+  await runInTransaction(async (session) => {
+    const changedAt = new Date();
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: user._id, isActive: true },
+      {
+        $set: {
+          passwordHash: newPasswordHash,
+          passwordChangedAt: changedAt,
+        },
+      },
+      { returnDocument: 'after', session }
+    );
+
+    if (!updatedUser) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Account is inactive or no longer exists.');
+    }
+
+    await RefreshToken.updateMany(
+      { user: user._id, isRevoked: false },
+      {
+        $set: {
+          isRevoked: true,
+          revokedAt: changedAt,
+          revokedReason: REFRESH_TOKEN_REVOCATION_REASONS.PASSWORD_CHANGE,
+        },
+      },
+      { session }
+    );
+  });
+
+  return {
+    message: 'Password updated successfully. Please sign in again.',
+    requiresReauthentication: true,
+  };
 }

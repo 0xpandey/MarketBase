@@ -11,6 +11,7 @@ import {
   getRefreshTokenCookieOptions,
 } from './auth.cookies.js';
 import {
+  changePassword as changeUserPassword,
   loginWithEmailAndPassword,
   logoutSession,
   refreshAuthSession,
@@ -135,11 +136,21 @@ export function createAuthController(config) {
     return sendSuccess(res, 200, { user: req.user });
   });
 
+  const changePassword = asyncHandler(async (req, res) => {
+    const result = await changeUserPassword({
+      userId: req.user.id,
+      ...req.validatedBody,
+    });
+    clearAuthCookies(res);
+    return sendSuccess(res, 200, result);
+  });
+
   return {
     getCsrfToken,
     login,
     refresh,
     logout,
     getMe,
+    changePassword,
   };
 }

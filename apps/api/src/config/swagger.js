@@ -21,6 +21,14 @@ export const openApiSpec = {
       description: 'Health and operational status endpoints',
     },
     {
+      name: 'Auth',
+      description: 'Authentication, CSRF, refresh rotation, and self-service password settings',
+    },
+    {
+      name: 'Users',
+      description: 'Admin-controlled user provisioning, role/status management, and Sales Rep directory',
+    },
+    {
       name: 'Companies',
       description: 'B2B target account management, ownership, and soft archival',
     },
@@ -92,6 +100,136 @@ export const openApiSpec = {
               },
             },
           },
+        },
+      },
+    },
+    '/auth/password': {
+      patch: {
+        tags: ['Auth'],
+        summary: 'Change current authenticated user password',
+        operationId: 'changePassword',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['currentPassword', 'newPassword', 'confirmPassword'],
+                properties: {
+                  currentPassword: { type: 'string' },
+                  newPassword: { type: 'string', minLength: 12 },
+                  confirmPassword: { type: 'string', minLength: 12 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Password updated; all refresh sessions revoked and cookies cleared' },
+          400: { description: 'Validation error or current password reuse' },
+          401: { description: 'Unauthenticated or incorrect current password' },
+          403: { description: 'CSRF or origin validation failed' },
+          429: { description: 'Rate limit exceeded' },
+        },
+      },
+    },
+    '/users': {
+      get: {
+        tags: ['Users'],
+        summary: 'List users (Admin full directory; Sales Manager active sales_rep directory)',
+        operationId: 'listUsers',
+        parameters: [
+          { name: 'search', in: 'query', schema: { type: 'string' } },
+          {
+            name: 'role',
+            in: 'query',
+            schema: {
+              type: 'string',
+              enum: ['admin', 'sales_manager', 'sales_rep', 'marketing_manager'],
+            },
+          },
+          { name: 'isActive', in: 'query', schema: { type: 'boolean' } },
+          { name: 'sort', in: 'query', schema: { type: 'string' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 } },
+        ],
+        responses: {
+          200: { description: 'Paginated list of users' },
+          400: { description: 'Invalid query parameters' },
+          401: { description: 'Unauthenticated' },
+          403: { description: 'Forbidden' },
+        },
+      },
+      post: {
+        tags: ['Users'],
+        summary: 'Create a new user (Admin only)',
+        operationId: 'createUser',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name', 'email', 'password', 'role'],
+                properties: {
+                  name: { type: 'string', maxLength: 100 },
+                  email: { type: 'string', format: 'email', maxLength: 254 },
+                  password: { type: 'string', minLength: 12 },
+                  role: {
+                    type: 'string',
+                    enum: ['admin', 'sales_manager', 'sales_rep', 'marketing_manager'],
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'User created' },
+          400: { description: 'Validation error' },
+          401: { description: 'Unauthenticated' },
+          403: { description: 'Forbidden or CSRF validation failed' },
+          409: { description: 'Duplicate email' },
+        },
+      },
+    },
+    '/users/{id}': {
+      patch: {
+        tags: ['Users'],
+        summary: 'Update user role or active status (Admin only)',
+        operationId: 'updateUser',
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  role: {
+                    type: 'string',
+                    enum: ['admin', 'sales_manager', 'sales_rep', 'marketing_manager'],
+                  },
+                  isActive: { type: 'boolean' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'User updated' },
+          400: { description: 'Invalid ObjectId or validation error' },
+          401: { description: 'Unauthenticated' },
+          403: { description: 'Forbidden or CSRF validation failed' },
+          404: { description: 'User not found' },
+          409: { description: 'Cannot deactivate or demote the last active Admin' },
         },
       },
     },

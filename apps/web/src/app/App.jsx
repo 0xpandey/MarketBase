@@ -11,10 +11,13 @@ import { CompanyDetailPage } from '../features/companies/CompanyDetailPage.jsx';
 import { ContactsPage } from '../features/contacts/ContactsPage.jsx';
 import { LeadDetailPage } from '../features/leads/LeadDetailPage.jsx';
 import { LeadsPage } from '../features/leads/LeadsPage.jsx';
+import { DashboardPage } from '../features/dashboard/DashboardPage.jsx';
 import { NotificationProvider } from '../features/notifications/NotificationContext.jsx';
+import { SettingsPage } from '../features/settings/SettingsPage.jsx';
+import { AdminUsersPage } from '../features/users/AdminUsersPage.jsx';
+import { USER_ROLES } from '../features/auth/roles.js';
 import { AppLayout } from '../layouts/AppLayout.jsx';
 import { NotFoundPage } from './NotFoundPage.jsx';
-import { ShellDashboardPage } from './ShellDashboardPage.jsx';
 
 const AnalyticsPage = lazy(() =>
   import('../features/analytics/AnalyticsPage.jsx').then((module) => ({
@@ -62,7 +65,7 @@ export function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<ShellDashboardPage />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/companies" element={<CompaniesPage />} />
           <Route path="/companies/:id" element={<CompanyDetailPage />} />
           <Route path="/contacts" element={<ContactsPage />} />
@@ -94,6 +97,10 @@ export function AppRoutes() {
               </Suspense>
             }
           />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route element={<ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]} />}>
+            <Route path="/admin/users" element={<AdminUsersPage />} />
+          </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

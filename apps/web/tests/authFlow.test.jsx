@@ -72,7 +72,7 @@ describe('CRM authentication & session management flow (RTL)', () => {
 
     // Loading state shown; protected dashboard content must NOT flash
     expect(screen.getByRole('status')).toHaveTextContent('Restoring session...');
-    expect(screen.queryByRole('heading', { name: 'Workspace Foundation' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();
 
     await act(async () => {
       resolveMe(
@@ -148,7 +148,7 @@ describe('CRM authentication & session management flow (RTL)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Workspace Foundation' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     });
 
     // Admin sees User Management link in role-aware navigation
@@ -255,7 +255,7 @@ describe('CRM authentication & session management flow (RTL)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Workspace Foundation' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     });
 
     // Sales Rep must NOT see Admin-only User Management link

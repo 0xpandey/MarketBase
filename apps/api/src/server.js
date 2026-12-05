@@ -5,12 +5,14 @@ import { connectDB, disconnectDB } from './config/db.js';
 import { createApp } from './app.js';
 import { initSocketServer, setSocketIoInstance } from './socket/socketServer.js';
 import { createTaskDueScheduler } from './jobs/taskDueScheduler.js';
+import { ensureDemoCompanies } from './modules/companies/demoCompanies.seed.js';
 
 const env = initEnv();
 const logger = createLogger({ level: env.logLevel, nodeEnv: env.nodeEnv });
 
 async function startServer() {
   await connectDB(env.mongoUri, logger);
+  await ensureDemoCompanies({ logger });
 
   const app = createApp({ config: env, logger });
   const server = http.createServer(app);

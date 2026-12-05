@@ -362,8 +362,8 @@ erDiagram
   - **Handling Concurrent Requests & Genuine Reuse (No Grace Period)**: We do **not** introduce a token-reuse grace period or weaken token-family revocation to accommodate races. If a valid token is not matched by the atomic update, the backend checks whether `tokenHash` exists with `isRevoked: true`. If so, **token reuse is detected**: the backend immediately revokes **all** tokens in that `familyId` (`revokedReason: 'reuse_detected'`), clears auth cookies, and returns `401`. Otherwise (missing/expired), it returns `401`. On atomic success, a new refresh token in the same `familyId` is stored (`replacedByTokenHash` recorded) and fresh `mp_access_token` and `mp_refresh_token` cookies are issued.
 - **Session Invalidation & JWT Timestamp Comparison**:
   - `POST /api/v1/auth/logout`: Marks current refresh token `isRevoked: true` (`'logout'`) and clears cookies.
-  - Password change (`PATCH /api/v1/auth/password`) or Admin deactivation (`PATCH /api/v1/users/:id/status` with `isActive: false`): Revokes **all** active `RefreshTokens` for that user (`'password_change'` / `'account_deactivated'`).
-  - **Normalized `iat` vs. `passwordChangedAt` Check**: JWT `iat` is issued in **Unix seconds**, while JavaScript `Date` timestamps are in **milliseconds**. Auth middleware normalizes `passwordChangedAt` to seconds (`const changedAtSec = Math.floor(user.passwordChangedAt.getTime() / 1000)`) and rejects the access token if `decoded.iat < changedAtSec` (also verifying `user.isActive === true`).
+  - Password change (`PATCH /api/v1/auth/password`) or Admin deactivation (`PATCH /api/v1/users/:id` with `isActive: false`): Revokes **all** active `RefreshTokens` for that user (`'password_change'` / `'account_deactivated'`).
+  - **Normalized `iat` vs. `passwordChangedAt` Check**: JWT `iat` is issued in **Unix seconds**, while JavaScript `Date` timestamps are in **milliseconds**. Auth middleware normalizes `passwordChangedAt` to seconds (`const changedAtSec = Math.floor(user.passwordChangedAt.getTime() / 1000)`) and fails closed by rejecting the access token if `decoded.iat <= changedAtSec` (also verifying `user.isActive === true`). To support immediate post-change re-login without weakening `authenticate.js`, `loginWithEmailAndPassword` waits until the next Unix second if `currentSec <= changedAtSec` before issuing the new access token.
 - **Cookie Options (Local Dev vs. Production)**:
   - `mp_access_token`: `{ httpOnly: true, sameSite: 'lax', secure: NODE_ENV === 'production', path: '/api/v1', maxAge: 15 * 60 * 1000 }`
   - `mp_refresh_token`: `{ httpOnly: true, sameSite: 'lax', secure: NODE_ENV === 'production', path: '/api/v1/auth', maxAge: 7 * 24 * 60 * 60 * 1000 }`
@@ -436,11 +436,10 @@ erDiagram
 | `POST /api/v1/auth/refresh` | Refresh Cookie | CSRF | Cookie present | `200` Rotated cookies | `401`, `403` |
 | `POST /api/v1/auth/logout` | Authenticated | CSRF | Cookie present | `204` Revoked & cleared | `401`, `403` |
 | `GET /api/v1/auth/me` | Authenticated | Any active role | Valid access cookie | `200` User | `401` |
-| `PATCH /api/v1/auth/password` | Authenticated | CSRF + Self | `{ currentPassword, newPassword }` | `200` Revokes other sessions | `400`, `401`, `403` |
-| `GET /api/v1/users` | Authenticated | Admin, Sales Mgr | Query: `role, isActive` | `200` Users[] | `401`, `403` |
-| `POST /api/v1/users` | Authenticated | Admin + CSRF | `{ name, email, password, role }` | `201` User | `400`, `403`, `409` |
-| `PATCH /api/v1/users/:id/role` | Authenticated | Admin + CSRF | ObjectId, `{ role }` | `200` User | `400`, `403`, `404` |
-| `PATCH /api/v1/users/:id/status` | Authenticated | Admin + CSRF | ObjectId, `{ isActive }` | `200` User (revokes sessions if false) | `400`, `403`, `404` |
+| `PATCH /api/v1/auth/password` | Authenticated | CSRF + Self | `{ currentPassword, newPassword, confirmPassword }` | `200` Revokes all sessions & clears cookies | `400`, `401`, `403`, `429` |
+| `GET /api/v1/users` | Authenticated | Admin (`users:manage`), Sales Mgr (`users:list_sales_reps`) | Query: `search, role, isActive, sort, page, limit` | `200` Paginated Users[] (minimal fields for Sales Mgr) | `400`, `401`, `403` |
+| `POST /api/v1/users` | Authenticated | Admin + CSRF | `{ name, email, password, role }` | `201` User | `400`, `401`, `403`, `409` |
+| `PATCH /api/v1/users/:id` | Authenticated | Admin + CSRF | ObjectId, `{ role?, isActive? }` | `200` User (protects last Admin; revokes sessions if false) | `400`, `401`, `403`, `404`, `409` |
 | `GET /api/v1/companies` | Authenticated | RBAC-scoped | Query: `industry, country, status, size, minIntent, search, page, limit, sort` | `200` Paginated | `400`, `401` |
 | `POST /api/v1/companies` | Authenticated | Admin, Sales Mgr, Sales Rep + CSRF | Required Company fields | `201` Company | `400`, `403`, `409` |
 | `GET /api/v1/companies/:id` | Authenticated | RBAC / Owner | ObjectId | `200` Company | `400`, `403`, `404` |
@@ -730,7 +729,9 @@ None — all Part 02 architecture decisions (**P1–P6** and the cross-tab refre
 10. **Task 12 — Analytics Dashboard**: MongoDB aggregations, KPIs, 6 Recharts visualizations.
 11. **Task 13 — Tasks, Scheduler & Socket.IO Notifications**: In-process due-soon scheduler (`deduplicationKey`), post-commit Socket.IO.
 12. **Task 14 — Optional AI Account Intelligence**: Provider adapter, 5 RBAC-scoped tools, AI drawer/view.
-13. **Task 15 — Security Hardening, Full Test Suite & Final Docs**: CORS & Socket.IO origin isolation (`authAllowedOrigins` with `credentials: true` for CRM/Socket.IO; `corsOrigins` with `credentials: false` for `/api/v1/activities/*`), security & E2E lifecycle tests (`securityHardening.test.js`, `e2eWorkflows.test.js`), Mongoose `returnDocument: 'after'` cleanup, and `README.md`/`ARCHITECTURE.md` finalization. *(Note: `/api/v1/users` CRUD, `PATCH /api/v1/auth/password`, and `high_intent_company`/`campaign_target_reached` triggers remain deferred beyond Part 15.)*
+13. **Task 15 — Security Hardening, Full Test Suite & Final Docs**: CORS & Socket.IO origin isolation (`authAllowedOrigins` with `credentials: true` for CRM/Socket.IO; `corsOrigins` with `credentials: false` for `/api/v1/activities/*`), security & E2E lifecycle tests (`securityHardening.test.js`, `e2eWorkflows.test.js`), Mongoose `returnDocument: 'after'` cleanup, and `README.md`/`ARCHITECTURE.md` finalization.
+14. **Task 17B1 — Backend User Management & Password Settings**: `GET/POST /api/v1/users`, `PATCH /api/v1/users/:id` (with `USERS_LIST_SALES_REPS` minimal projection, transactional concurrent last-active-Admin protection, and session revocation on deactivation), and `PATCH /api/v1/auth/password` (CSRF/Origin/rate-limit, reuse rejection, full refresh revocation, and safe post-change login Unix-second alignment).
+15. **Task 17B2 — Frontend Admin User Management & Settings**: `AdminUsersPage` (`/admin/users`, `Admin` only) and `SettingsPage` (`/settings`, all 4 authenticated roles), wired to `/api/v1/users` and `PATCH /api/v1/auth/password` with role-guarded routing and RTL tests. *(Note: `high_intent_company` and `campaign_target_reached` notification triggers remain deferred beyond Part 17B2.)*
 
 ### 21.1 Analytics Metric Definitions & Date Semantics (Part 12)
 
@@ -921,9 +922,9 @@ MarketPulse is a **calm, high-signal, analytical B2B revenue workspace** built f
 #### 2. Main Dashboard (`/dashboard`)
 - **Purpose**: Provide immediate daily prioritization—high-intent accounts, due tasks, pipeline health, and recent signals.
 - **Primary User**: All authenticated roles (content scoped per role; see Section 24).
-- **Main Info**: 5 KPI summary strip, *High-Intent Accounts to Contact*, *Overdue & Due-Soon Tasks*, *Pipeline Stage Snapshot*, *Recent Activity Feed*.
-- **Primary / Secondary Actions**: Primary: Role-contextual (`+ New Lead` / `+ New Company` / `+ New Campaign`); Secondary: Click account/lead/task row to deep-link, quick-complete task.
-- **Filters / Search**: Global header search; optional `Timeframe` toggle (`7d` / `30d` / `All`) on activity/pipeline widgets.
+- **Main Info**: 5 KPI summary strip (using existing backend-computed KPIs: *High-Intent Accounts*, *Active Leads*, *Converted Leads*, *Active Campaigns*, and *Urgent Tasks* for Sales/Admin or *Tracked Companies* for Marketing Manager; *Revenue Pipeline* `estimatedValue` sum is not yet exposed by `/api/v1/analytics/overview`), *High-Intent Accounts to Contact*, *Overdue & Due-Soon Tasks* (or *Active ABM Campaigns* for Marketing Manager), *Pipeline Stage Snapshot*, *Recent Activity Feed*.
+- **Primary / Secondary Actions**: Primary: Role-contextual navigation CTA (`Open Leads Pipeline` / `Manage Campaigns`); Secondary: Click account/company/campaign row to deep-link, quick-complete task (`PATCH /api/v1/tasks/:id/complete`).
+- **Filters / Search**: `Timeframe` selector (`7d` / `30d` / `90d`) on overview, pipeline, and recent-signal widgets *(global header search not yet implemented in `AppLayout`)*.
 - **States**: Loading (5 KPI skeletons + list skeletons); Empty (`No high-intent accounts yet` with link to `/companies` or ERP demo); Error (per-widget retry banner); Success (live data + Socket.IO refresh).
 - **Permissions**: Backend-scoped KPIs and lists (Sales Rep sees owned/assigned only; Sales Mgr/Admin see global; Marketing Mgr sees campaign/account overview).
 

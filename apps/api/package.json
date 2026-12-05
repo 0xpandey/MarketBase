@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "seed:demo": "node src/scripts/seedDemoCompanies.js",
+    "seed:demo:reset": "node src/scripts/seedDemoCompanies.js --reset",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:unit": "vitest run tests/unit",

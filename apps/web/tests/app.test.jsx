@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppRoutes } from '../src/app/App.jsx';
 import { ErrorBoundary } from '../src/components/ErrorBoundary.jsx';
 import { AuthProvider } from '../src/features/auth/AuthContext.jsx';
+import { apiClient } from '../src/services/apiClient.js';
 
 const MOCK_AUTH_USER = {
   id: '65f0a1b2c3d4e5f6a7b8c9d0',
@@ -14,8 +15,9 @@ const MOCK_AUTH_USER = {
 };
 
 describe('MarketPulse CRM app foundation', () => {
-  it('renders the application shell and workspace foundation on /dashboard when authenticated', () => {
+  it('renders the application shell and real dashboard on /dashboard when authenticated', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: {} });
 
     render(
       <MemoryRouter initialEntries={['/dashboard']}>
@@ -26,7 +28,9 @@ describe('MarketPulse CRM app foundation', () => {
     );
 
     expect(screen.getByText('MarketPulse')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Workspace Foundation' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    });
     expect(screen.getByRole('navigation', { name: 'Primary CRM Navigation' })).toBeInTheDocument();
     expect(errorSpy).not.toHaveBeenCalled();
   });

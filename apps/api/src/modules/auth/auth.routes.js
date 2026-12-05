@@ -6,7 +6,7 @@ import {
 } from '../../middleware/csrf.js';
 import { createRateLimiter } from '../../middleware/rateLimit.js';
 import { createAuthController } from './auth.controller.js';
-import { validateLoginBody } from './auth.validation.js';
+import { validateChangePasswordBody, validateLoginBody } from './auth.validation.js';
 
 const LOGIN_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_RATE_LIMIT_MAX = 10;
@@ -53,12 +53,24 @@ export function createAuthRoutes({ config }) {
     ...authRateLimitConfig,
     message: 'Too many refresh attempts. Please try again later.',
   });
+  const passwordChangeRateLimiter = createRateLimiter({
+    ...authRateLimitConfig,
+    message: 'Too many password change attempts. Please try again later.',
+  });
 
   router.get('/csrf-token', originCheck, controller.getCsrfToken);
   router.post('/login', loginRateLimiter, csrfProtection, validateLoginBody, controller.login);
   router.post('/refresh', refreshRateLimiter, csrfProtection, controller.refresh);
   router.post('/logout', csrfProtection, controller.logout);
   router.get('/me', authenticate, controller.getMe);
+  router.patch(
+    '/password',
+    passwordChangeRateLimiter,
+    csrfProtection,
+    authenticate,
+    validateChangePasswordBody,
+    controller.changePassword
+  );
 
   return router;
 }

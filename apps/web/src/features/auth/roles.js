@@ -32,11 +32,10 @@ export const WORKSPACE_NAV_ITEMS = Object.freeze([
 
 export const SYSTEM_NAV_ITEMS = Object.freeze([
   { to: '/notifications', label: 'Notifications', allowedRoles: ALL_ACTIVE_ROLES },
-  { to: '/settings', label: 'Settings', planned: true, allowedRoles: ALL_ACTIVE_ROLES },
+  { to: '/settings', label: 'Settings', allowedRoles: ALL_ACTIVE_ROLES },
   {
     to: '/admin/users',
     label: 'User Management',
-    planned: true,
     allowedRoles: Object.freeze([USER_ROLES.ADMIN]),
   },
 ]);
