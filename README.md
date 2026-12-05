@@ -2,28 +2,9 @@
 
 ### AI-Powered B2B Sales & Marketing Intelligence Platform
 
-```{=html}
-<p align="center">
-```
-`<strong>`{=html}A local-first revenue intelligence platform for
+A local-first revenue intelligence platform for
 understanding target accounts, identifying buying intent, managing sales
-pipelines, and measuring ABM performance.`</strong>`{=html}
-```{=html}
-</p>
-```
-```{=html}
-<p align="center">
-```
-`<img alt="Node.js" src="https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white">`{=html}
-`<img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">`{=html}
-`<img alt="Express" src="https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white">`{=html}
-`<img alt="MongoDB" src="https://img.shields.io/badge/MongoDB-Replica%20Set-47A248?logo=mongodb&logoColor=white">`{=html}
-`<img alt="JavaScript" src="https://img.shields.io/badge/Language-JavaScript-F7DF1E?logo=javascript&logoColor=black">`{=html}
-`<img alt="Architecture" src="https://img.shields.io/badge/Architecture-Modular%20Monolith-0F766E">`{=html}
-`<img alt="Status" src="https://img.shields.io/badge/Status-Implemented-238636">`{=html}
-```{=html}
-</p>
-```
+pipelines, and measuring ABM performance.
 
 ------------------------------------------------------------------------
 
